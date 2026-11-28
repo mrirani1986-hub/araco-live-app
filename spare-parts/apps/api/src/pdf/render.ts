@@ -4,8 +4,13 @@ import { storage } from '../lib/storage.js';
 import { getSettings, type CompanySettings } from '../lib/settings.js';
 
 let browserPromise: Promise<Browser> | null = null;
+let busy = 0;
+let idleTimer: NodeJS.Timeout | null = null;
+/** Chromium is started for the first PDF and closed again after this long without a PDF, so it does not hold memory. */
+const IDLE_MS = Number(process.env.PDF_BROWSER_IDLE_MS ?? 5 * 60_000);
 
 function browser() {
+  if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
   if (!browserPromise) {
     browserPromise = chromium.launch({
       executablePath: env.chromiumPath || undefined,
@@ -16,12 +21,25 @@ function browser() {
 }
 
 export async function closePdfBrowser() {
+  if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
   if (browserPromise) { const b = await browserPromise.catch(() => null); browserPromise = null; await b?.close(); }
 }
 
 /** Renders a full HTML document to an A4 PDF. */
 export async function htmlToPdf(html: string, opts: { landscape?: boolean; footer?: string } = {}) {
-  const b = await browser();
+  busy++;
+  try {
+    return await render(await browser(), html, opts);
+  } finally {
+    if (--busy === 0 && IDLE_MS > 0) {
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => { idleTimer = null; if (busy === 0) void closePdfBrowser(); }, IDLE_MS);
+      idleTimer.unref();
+    }
+  }
+}
+
+async function render(b: Browser, html: string, opts: { landscape?: boolean; footer?: string }) {
   const page = await b.newPage();
   try {
     await page.setContent(html, { waitUntil: 'load' });

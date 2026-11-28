@@ -34,7 +34,7 @@ r.get('/', async (_req, res) => {
 
 // Original workbook (source of truth)
 r.get('/source/status', async (_req, res) => {
-  const files = await prisma.sourceFile.findMany({ include: { _count: { select: { records: true } } }, orderBy: { id: 'asc' } });
+  const files = await prisma.sourceFile.findMany({ where: { kind: { not: 'STARTUP_CHECK' } }, include: { _count: { select: { records: true } } }, orderBy: { id: 'asc' } });
   res.json(files);
 });
 r.post('/source/run', requirePerm('backup.run'), async (req, res) => {
