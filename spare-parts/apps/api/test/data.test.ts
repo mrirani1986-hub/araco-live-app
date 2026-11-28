@@ -796,3 +796,31 @@ describe('INGCO tools', () => {
     expect(r.body.items[0].partNumber).toBe(lb.products[0].ref);
   });
 });
+
+describe('Quick start-up check', () => {
+  it('skips the import only while the source files and importers are unchanged', async () => {
+    const { startupFingerprint, importUpToDate, saveFingerprint } = await import('../src/import/startupCheck.js');
+    const fp = await startupFingerprint();
+    expect(await startupFingerprint()).toBe(fp);
+    expect(fp).toMatch(/^startup:[0-9a-f]{64}$/);
+    await saveFingerprint(fp);
+    await saveFingerprint(fp); // saved once, never duplicated
+    expect(await prisma.sourceFile.count({ where: { sha256: fp } })).toBe(1);
+    expect(await importUpToDate(fp)).toBe(true);
+    expect(await importUpToDate('startup:other')).toBe(false);
+    // the start-up marks are not listed as source files
+    const status = await admin.get('/api/imports/source/status').expect(200);
+    expect(status.body.some((f: { kind: string }) => f.kind === 'STARTUP_CHECK')).toBe(false);
+
+    // any added or changed file gives a new fingerprint
+    const tmp = fs.mkdtempSync(path.join(env.storageDir, 'fp-'));
+    fs.writeFileSync(path.join(tmp, 'a.json'), '{}');
+    const a = await startupFingerprint(tmp);
+    fs.writeFileSync(path.join(tmp, 'b.json'), '{}');
+    const b = await startupFingerprint(tmp);
+    fs.writeFileSync(path.join(tmp, 'b.json'), '{"x":1}');
+    const c = await startupFingerprint(tmp);
+    expect(new Set([a, b, c]).size).toBe(3);
+    fs.rmSync(tmp, { recursive: true });
+  });
+});

@@ -153,6 +153,31 @@ system packages (Chromium, PostgreSQL client) and production packages; only the 
 minutes). To update the base image on purpose, change
 the digest in `NODE_IMAGE`.
 
+## Start-up speed and computer load
+
+Every importer is idempotent, but it used to re-read and hash all source files (about 900 MB) at every start, which made
+each start slow and the computer busy. Now the start-up first takes a quick fingerprint of the source files (name, size,
+date) and of the importer code — under a second — and skips the import when nothing changed since the last complete
+import (log line "Source data unchanged since the last import; import skipped"). After a `git pull` that adds or changes
+source files, or a new app version, the full import runs once as before. To force it: set `FORCE_IMPORT=1` for the app
+container or run `npm run import:source -- --full`. Each fingerprint is kept as one row (kind `STARTUP_CHECK`) in
+`source_files`; it is not shown in the source-file list.
+
+The PDF engine (Chromium) starts for the first PDF and closes again after 5 minutes without one
+(`PDF_BROWSER_IDLE_MS`, in milliseconds; `0` keeps it running).
+
+On Windows, Docker Desktop's WSL 2 engine may take up to half the computer's memory. To cap it, create
+`%UserProfile%\.wslconfig` with
+
+```
+[wsl2]
+memory=4GB
+processors=2
+```
+
+then run `wsl --shutdown` and start Docker Desktop again. Docker Desktop → Settings → General → "Start Docker Desktop
+when you sign in" controls whether the app starts with Windows.
+
 ## Roles
 
 ADMIN (everything) · STORE_MANAGER (inventory, receiving, issues, 1st approval) · REQUESTER (catalogue, cart, own PRs) ·

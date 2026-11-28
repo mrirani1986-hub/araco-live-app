@@ -27,6 +27,8 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
       ADMIN_FULL_NAME: ${ADMIN_FULL_NAME:-System Administrator}
       SESSION_HOURS: ${SESSION_HOURS:-12}
+      FORCE_IMPORT: ${FORCE_IMPORT:-0}               # 1 = run the full source import at the next start
+      PDF_BROWSER_IDLE_MS: ${PDF_BROWSER_IDLE_MS:-300000}  # close the PDF engine after 5 min without a PDF
     ports:
       - "${APP_PORT:-4100}:4100"
     volumes:
