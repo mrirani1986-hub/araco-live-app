@@ -1,0 +1,88 @@
+"""Mock provider behaviour and the MT5 adapter (with a fake MetaTrader5 module)."""
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from app.market import MarketDataError, normalize_timeframe
+from app.market.mt5 import MT5Provider
+
+
+def test_aliases_arabic_and_english(provider):
+    assert provider.resolve_symbol("الذهب") == "XAUUSD"
+    assert provider.resolve_symbol("gold") == "XAUUSD"
+    assert provider.resolve_symbol("btc/usd") == "BTCUSD"
+    with pytest.raises(MarketDataError):
+        provider.resolve_symbol("NOPE123")
+
+
+def test_timeframes():
+    assert normalize_timeframe("h1") == "H1"
+    assert normalize_timeframe("4H") == "H4"
+    with pytest.raises(MarketDataError):
+        normalize_timeframe("H7")
+
+
+def test_candles_valid_and_consistent(provider):
+    for tf in ("M15", "H1", "D1"):
+        df = provider.get_candles("XAUUSD", tf, 200)
+        assert len(df) == 200
+        assert (df["high"] >= df[["open", "close"]].max(axis=1)).all()
+        assert (df["low"] <= df[["open", "close"]].min(axis=1)).all()
+        assert df["time"].is_monotonic_increasing
+    # All timeframes end at the same current price (no contradictions for the agent)
+    last = {tf: provider.get_candles("XAUUSD", tf, 50)["close"].iloc[-1] for tf in ("M5", "H1", "H4")}
+    assert len(set(last.values())) == 1
+
+
+def test_mock_is_deterministic(provider):
+    a = provider.get_candles("EURUSD", "H1", 100)
+    b = provider.get_candles("EURUSD", "H1", 100)
+    assert a.equals(b)
+
+
+def test_price_bid_below_ask(provider):
+    p = provider.get_price("EURUSD")
+    assert p["bid"] < p["ask"]
+
+
+# --- MT5 adapter with a fake module (the real one only exists on Windows) -------------
+def fake_mt5():
+    info = SimpleNamespace(description="Gold", digits=2, trade_contract_size=100, trade_tick_size=0.01,
+                           trade_tick_value=1.0, volume_min=0.01, volume_max=50, volume_step=0.01,
+                           currency_profit="USD", name="XAUUSD.m")
+    rates = np.array([(1764000000 + i * 3600, 2600 + i, 2602 + i, 2599 + i, 2601 + i, 50, 10, 0)
+                      for i in range(60)],
+                     dtype=[("time", "i8"), ("open", "f8"), ("high", "f8"), ("low", "f8"),
+                            ("close", "f8"), ("tick_volume", "i8"), ("spread", "i4"), ("real_volume", "i8")])
+    m = SimpleNamespace(
+        TIMEFRAME_H1=16385,
+        terminal_info=lambda: SimpleNamespace(connected=True),
+        initialize=lambda **kw: True,
+        last_error=lambda: (0, "ok"),
+        account_info=lambda: SimpleNamespace(server="Amana-Demo", trade_mode=0),
+        symbol_info=lambda s: info if s == "XAUUSD.m" else None,
+        symbols_get=lambda pattern=None: [info],
+        symbol_select=lambda s, on: True,
+        symbol_info_tick=lambda s: SimpleNamespace(bid=2660.10, ask=2660.40, time=1764000000),
+        copy_rates_from_pos=lambda s, tf, start, n: rates[-n:],
+    )
+    return m
+
+
+def test_mt5_adapter_with_suffix():
+    p = MT5Provider(symbol_suffix=".m", module=fake_mt5())
+    assert p.resolve_symbol("gold") == "XAUUSD.m"
+    price = p.get_price("XAUUSD")
+    assert price["bid"] == 2660.10 and price["spread"] == pytest.approx(0.30)
+    df = p.get_candles("XAUUSD", "H1", 60)
+    assert list(df.columns) == ["time", "open", "high", "low", "close", "volume"]
+    assert len(df) == 60
+    spec = p.symbol_spec("XAUUSD")
+    assert spec.contract_size == 100 and spec.tick_value == 1.0
+    assert p.status()["account_type"] == "demo"
+
+
+def test_mt5_adapter_searches_when_suffix_unknown():
+    p = MT5Provider(module=fake_mt5())  # no suffix configured -> falls back to search
+    assert p.resolve_symbol("XAUUSD") == "XAUUSD.m"

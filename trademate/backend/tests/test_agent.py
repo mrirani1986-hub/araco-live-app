@@ -1,0 +1,145 @@
+"""The agent loop, tools and audit log - with a fake Claude, so no API key or cost."""
+import json
+
+import pytest
+
+from app import costs
+from app.agent.loop import Agent, AgentError, load_history, user_content
+from app.agent.prompts import SYSTEM_PROMPT
+from app.agent.tools import TOOL_DEFINITIONS, ToolContext, run_tool
+
+from .conftest import FakeClient, text_response, tool_use_response
+
+
+def new_conv(db, model="claude-opus-5-5", mode="analysis"):
+    return db.execute("INSERT INTO conversations(mode, model) VALUES (?, ?)", (mode, model)).lastrowid
+
+
+def test_tool_schemas_are_strict_and_closed():
+    names = {t["name"] for t in TOOL_DEFINITIONS}
+    assert names == {"get_price", "get_candles", "compute_indicators", "calc_position_size"}
+    for t in TOOL_DEFINITIONS:
+        assert t["strict"] is True
+        assert t["input_schema"]["additionalProperties"] is False
+
+
+def test_tools_return_source_and_are_audited(db, provider, settings):
+    ctx = ToolContext(db, provider, settings, conversation_id=None)
+    out, err = run_tool(ctx, "compute_indicators", {"symbol": "gold", "timeframe": "H1"})
+    data = json.loads(out)
+    assert not err and data["source"] == "MOCK" and data["symbol"] == "XAUUSD"
+    out, err = run_tool(ctx, "get_price", {"symbol": "NOPE"})
+    assert err and "Unknown symbol" in json.loads(out)["error"]
+    rows = db.all("SELECT name, ok FROM audit_log ORDER BY id")
+    assert rows == [{"name": "compute_indicators", "ok": 1}, {"name": "get_price", "ok": 0}]
+
+
+def test_position_size_tool_uses_settings_and_limit(db, provider, settings):
+    db.set_setting("max_risk_percent", 1.5)
+    ctx = ToolContext(db, provider, settings)
+    out, err = run_tool(ctx, "calc_position_size",
+                        {"symbol": "XAUUSD", "entry": 2650, "stop_loss": 2645, "take_profit": 2665,
+                         "risk_percent": 3})
+    data = json.loads(out)
+    assert not err
+    assert data["risk_percent_used"] == 1.5           # capped by the user's limit
+    assert data["balance"] == settings.paper_balance
+    assert data["risk_reward"] == 3.0
+
+
+def test_full_turn_runs_tools_and_saves_history(db, provider, settings):
+    cid = new_conv(db)
+    fake = FakeClient([
+        tool_use_response([("tu_1", "get_price", {"symbol": "XAUUSD"}),
+                           ("tu_2", "compute_indicators", {"symbol": "XAUUSD", "timeframe": "H1"})]),
+        text_response("**Trend**: up. Decision is yours."),
+    ])
+    agent = Agent(db, fake, settings, provider)
+    res = agent.run_turn(cid, user_content("حلل الذهب على الساعة", None, None))
+
+    assert res.text.startswith("**Trend**")
+    assert [t["name"] for t in res.tools] == ["get_price", "compute_indicators"]
+    assert res.cost_usd > 0
+
+    # Strong model goes through the beta endpoint with automatic safety fallback
+    first = fake.calls[0]
+    assert first["beta"] and first["fallbacks"] == "default"
+    assert first["system"] == SYSTEM_PROMPT and first["tools"] == TOOL_DEFINITIONS
+    assert first["cache_control"] == {"type": "ephemeral"}
+    # Both tool results are sent back together in ONE user message
+    results_msg = fake.calls[1]["messages"][-1]
+    assert results_msg["role"] == "user"
+    assert [b["tool_use_id"] for b in results_msg["content"]] == ["tu_1", "tu_2"]
+
+    hist = load_history(db, cid)
+    assert [m["role"] for m in hist] == ["user", "assistant", "user", "assistant"]
+    # thinking block kept exactly as returned (Claude requires this)
+    assert hist[1]["content"][0] == {"type": "thinking", "thinking": "", "signature": "sig-abc"}
+    assert db.one("SELECT COUNT(*) AS n FROM api_usage")["n"] == 2
+
+
+def test_second_turn_replays_history_unchanged(db, provider, settings):
+    cid = new_conv(db)
+    fake = FakeClient([text_response("first"), text_response("second")])
+    agent = Agent(db, fake, settings, provider)
+    agent.run_turn(cid, user_content("hi", None, None))
+    agent.run_turn(cid, user_content("again", None, None))
+    sent = fake.calls[1]["messages"]
+    assert sent[:2] == fake.calls[0]["messages"] + [load_history(db, cid)[1]]
+    assert sent[-1]["content"][-1]["text"] == "again"
+
+
+def test_refusal_saves_nothing(db, provider, settings):
+    cid = new_conv(db)
+    agent = Agent(db, FakeClient([text_response("", stop="refusal")]), settings, provider)
+    with pytest.raises(AgentError):
+        agent.run_turn(cid, user_content("x", None, None))
+    assert load_history(db, cid) == []
+
+
+def test_failure_midway_saves_nothing(db, provider, settings):
+    cid = new_conv(db)
+    # Tool round then the fake runs out of responses -> exception
+    agent = Agent(db, FakeClient([tool_use_response([("t", "get_price", {"symbol": "EURUSD"})])]),
+                  settings, provider)
+    with pytest.raises(AssertionError):
+        agent.run_turn(cid, user_content("x", None, None))
+    assert load_history(db, cid) == []
+
+
+def test_tool_round_limit_forces_final_answer(db, provider, settings, monkeypatch):
+    import app.agent.loop as loop
+    monkeypatch.setattr(loop, "MAX_STEPS", 2)
+    cid = new_conv(db)
+    script = [tool_use_response([(f"t{i}", "get_price", {"symbol": "EURUSD"})]) for i in range(2)]
+    fake = FakeClient(script + [text_response("done")])
+    res = Agent(db, fake, settings, provider).run_turn(cid, user_content("x", None, None))
+    assert res.text == "done"
+    assert fake.calls[-1]["tool_choice"] == {"type": "none"}
+
+
+def test_quick_mode_uses_cheap_model_without_beta(db, provider, settings):
+    cid = new_conv(db, model=settings.model_routine, mode="quick")
+    fake = FakeClient([text_response("1.08", model=settings.model_routine)])
+    Agent(db, fake, settings, provider).run_turn(cid, user_content("eurusd price", None, None))
+    call = fake.calls[0]
+    assert not call["beta"] and call["model"] == "claude-haiku-5-5"
+    assert call["output_config"] == {"effort": "low"}
+
+
+def test_image_is_stored_as_reference_and_expanded(db, provider, settings):
+    (settings.uploads_dir / "abc.png").write_bytes(b"\x89PNG\r\n\x1a\nfake")
+    cid = new_conv(db)
+    fake = FakeClient([text_response("chart looks bullish")])
+    Agent(db, fake, settings, provider).run_turn(cid, user_content("", "abc.png", "image/png"))
+    sent_img = fake.calls[0]["messages"][0]["content"][0]
+    assert sent_img["source"]["data"] != "@upload:abc.png"       # real bytes sent to Claude
+    stored_img = load_history(db, cid)[0]["content"][0]
+    assert stored_img["source"]["data"] == "@upload:abc.png"     # small reference in the DB
+
+
+def test_cost_math():
+    # 1M input + 1M output on Opus 5.5 = $4 + $20
+    assert costs.cost_of("claude-opus-5-5", 1_000_000, 1_000_000) == pytest.approx(24.0)
+    assert costs.cost_of("claude-haiku-5-5", 1_000_000, 0, cache_read=1_000_000) == pytest.approx(0.11)
+    assert costs.cost_of("claude-opus-5-5", 0, 0, cache_write=1_000_000) == pytest.approx(5.0)

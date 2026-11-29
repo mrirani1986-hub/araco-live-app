@@ -1,0 +1,331 @@
+"""
+TradeMate web server (FastAPI).
+
+Serves the phone app (frontend/) and the /api endpoints. It listens only on
+127.0.0.1: the only way in from your phone is through the HTTPS tunnel
+(Tailscale or Cloudflare), so all traffic from outside is encrypted.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import secrets as pysecrets
+from pathlib import Path
+from typing import Any
+
+import anthropic
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
+
+from . import audit, auth, costs
+from .agent.loop import Agent, AgentError, friendly_api_error, user_content
+from .agent.tools import ToolContext, risk_settings, t_calc_position_size, t_get_price
+from .config import Settings, load_settings
+from .db import Database
+from .market import MarketDataError, MarketDataProvider, make_provider
+from .risk import RiskError
+
+log = logging.getLogger("trademate")
+COOKIE = "tm_session"
+CSRF_HEADER = "x-trademate"          # every non-GET API call must send this header
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+IMAGE_TYPES = {  # magic bytes -> (media type, extension)
+    b"\xff\xd8\xff": ("image/jpeg", "jpg"),
+    b"\x89PNG\r\n\x1a\n": ("image/png", "png"),
+    b"RIFF": ("image/webp", "webp"),
+    b"GIF8": ("image/gif", "gif"),
+}
+
+
+def sniff_image(data: bytes) -> tuple[str, str] | None:
+    for magic, kind in IMAGE_TYPES.items():
+        if data.startswith(magic):
+            if magic == b"RIFF" and data[8:12] != b"WEBP":
+                return None
+            return kind
+    return None
+
+
+# --- request bodies ----------------------------------------------------------------
+class LoginBody(BaseModel):
+    password: str = Field(max_length=200)
+    pin: str = Field(max_length=12)
+
+
+class PinBody(BaseModel):
+    pin: str = Field(max_length=12)
+
+
+class NewConversation(BaseModel):
+    mode: str = "analysis"
+
+
+class RiskBody(BaseModel):
+    symbol: str
+    entry: float
+    stop_loss: float
+    take_profit: float | None = None
+    risk_percent: float | None = None
+    balance: float | None = None
+
+
+class SettingsBody(BaseModel):
+    language: str | None = None
+    paper_balance: float | None = Field(default=None, gt=0)
+    default_risk_percent: float | None = Field(default=None, gt=0, le=10)
+    max_risk_percent: float | None = Field(default=None, gt=0, le=10)
+
+
+def create_app(settings: Settings | None = None, provider: MarketDataProvider | None = None,
+               client: Any = None) -> FastAPI:
+    settings = settings or load_settings()
+    settings.uploads_dir.mkdir(parents=True, exist_ok=True)
+    db = Database(settings.db_path)
+    provider = provider or make_provider(settings)
+    if client is None and settings.anthropic_api_key:
+        client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
+    agent = Agent(db, client, settings, provider) if client else None
+
+    app = FastAPI(title="TradeMate", docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.db, app.state.settings, app.state.provider = db, settings, provider
+
+    # --- security headers + CSRF check on every request ---------------------------
+    @app.middleware("http")
+    async def security(request: Request, call_next):
+        if request.url.path.startswith("/api/") and request.method not in ("GET", "HEAD"):
+            if request.headers.get(CSRF_HEADER) != "1":
+                return JSONResponse({"detail": "Missing app header"}, status_code=403)
+        response = await call_next(request)
+        h = response.headers
+        h["Strict-Transport-Security"] = "max-age=31536000"
+        h["X-Content-Type-Options"] = "nosniff"
+        h["X-Frame-Options"] = "DENY"
+        h["Referrer-Policy"] = "no-referrer"
+        h["Content-Security-Policy"] = (
+            "default-src 'self'; img-src 'self' blob: data:; style-src 'self'; "
+            "script-src 'self'; connect-src 'self'; frame-ancestors 'none'")
+        if request.url.path.startswith("/api/"):
+            h["Cache-Control"] = "no-store"
+        return response
+
+    # --- auth helpers ----------------------------------------------------------------
+    def set_cookie(resp: Response, token: str) -> None:
+        resp.set_cookie(COOKIE, token, max_age=settings.session_days * 86400, httponly=True,
+                        secure=True, samesite="strict", path="/")
+
+    def require_user(request: Request) -> str:
+        token = request.cookies.get(COOKIE)
+        state = auth.check_session(db, token, settings.pin_lock_minutes)
+        if state == "ok":
+            return token
+        raise HTTPException(401, detail="locked" if state == "locked" else "login")
+
+    def tool_ctx(conversation_id: int | None = None) -> ToolContext:
+        return ToolContext(db, provider, settings, conversation_id)
+
+    # --- auth endpoints ---------------------------------------------------------------
+    @app.get("/api/session")
+    def session_state(request: Request):
+        state = auth.check_session(db, request.cookies.get(COOKIE), settings.pin_lock_minutes, touch=False)
+        return {"state": state, "setup_done": auth.user_exists(db),
+                "pin_lock_minutes": settings.pin_lock_minutes}
+
+    @app.post("/api/login")
+    def do_login(body: LoginBody, response: Response):
+        try:
+            token = auth.login(db, body.password, body.pin, settings.session_days, settings.pin_lock_minutes)
+        except auth.AuthError as e:
+            audit.log(db, "login", "login", None, str(e), ok=False)
+            raise HTTPException(401, detail=str(e))
+        audit.log(db, "login", "login", None, "ok")
+        set_cookie(response, token)
+        return {"ok": True}
+
+    @app.post("/api/unlock")
+    def do_unlock(body: PinBody, request: Request):
+        try:
+            auth.unlock(db, request.cookies.get(COOKIE), body.pin, settings.pin_lock_minutes)
+        except auth.AuthError as e:
+            audit.log(db, "login", "unlock", None, str(e), ok=False)
+            raise HTTPException(401, detail=str(e))
+        return {"ok": True}
+
+    @app.post("/api/lock")
+    def do_lock(request: Request):
+        auth.lock(db, request.cookies.get(COOKIE))
+        return {"ok": True}
+
+    @app.post("/api/logout")
+    def do_logout(request: Request, response: Response):
+        auth.logout(db, request.cookies.get(COOKIE))
+        response.delete_cookie(COOKIE, path="/")
+        return {"ok": True}
+
+    # --- conversations & chat ---------------------------------------------------------
+    def new_conversation(mode: str) -> int:
+        mode = "quick" if mode == "quick" else "analysis"
+        model = settings.model_routine if mode == "quick" else settings.model_analysis
+        cur = db.execute("INSERT INTO conversations(mode, model) VALUES (?, ?)", (mode, model))
+        return cur.lastrowid
+
+    @app.get("/api/conversations")
+    def list_conversations(_: str = Depends(require_user)):
+        return db.all("SELECT id, title, mode, model, updated_at FROM conversations "
+                      "ORDER BY updated_at DESC, id DESC LIMIT 100")
+
+    @app.post("/api/conversations")
+    def create_conversation(body: NewConversation, _: str = Depends(require_user)):
+        return {"id": new_conversation(body.mode)}
+
+    @app.get("/api/conversations/{cid}")
+    def get_conversation(cid: int, _: str = Depends(require_user)):
+        conv = db.one("SELECT id, title, mode, model FROM conversations WHERE id = ?", (cid,))
+        if not conv:
+            raise HTTPException(404, "Conversation not found")
+        rows = db.all("SELECT id, role, text, image, tools_json, cost_usd, created_at FROM chat_view "
+                      "WHERE conversation_id = ? ORDER BY id", (cid,))
+        return {**conv, "messages": rows}
+
+    @app.delete("/api/conversations/{cid}")
+    def delete_conversation(cid: int, _: str = Depends(require_user)):
+        db.execute("DELETE FROM conversations WHERE id = ?", (cid,))
+        return {"ok": True}
+
+    def set_title(cid: int, text: str) -> None:
+        try:
+            title = agent.make_title(text)
+            if title:
+                db.execute("UPDATE conversations SET title = ? WHERE id = ? AND title = ''", (title, cid))
+        except Exception as e:  # a missing title is not worth an error
+            log.warning("title generation failed: %s", e)
+
+    @app.post("/api/chat")
+    async def chat(background: BackgroundTasks,
+                   text: str = Form("", max_length=8000),
+                   conversation_id: int | None = Form(None),
+                   mode: str = Form("analysis"),
+                   image: UploadFile | None = File(None),
+                   _: str = Depends(require_user)):
+        if agent is None:
+            raise HTTPException(503, "No Anthropic API key configured on the server (backend/.env).")
+        if not text.strip() and image is None:
+            raise HTTPException(400, "Write a message or attach a chart.")
+
+        image_file = media_type = None
+        if image is not None:
+            data = await image.read(MAX_UPLOAD_BYTES + 1)
+            if len(data) > MAX_UPLOAD_BYTES:
+                raise HTTPException(413, "Image too large (max 5 MB).")
+            kind = sniff_image(data)
+            if not kind:
+                raise HTTPException(400, "Only JPEG, PNG, WebP or GIF images are supported.")
+            media_type, ext = kind
+            image_file = f"{pysecrets.token_hex(12)}.{ext}"
+            (settings.uploads_dir / image_file).write_bytes(data)
+
+        cid = conversation_id
+        if cid is None or not db.one("SELECT 1 AS x FROM conversations WHERE id = ?", (cid,)):
+            cid = new_conversation(mode)
+        first_turn = db.one("SELECT COUNT(*) AS n FROM chat_view WHERE conversation_id = ?", (cid,))["n"] == 0
+
+        # The model call is slow and blocking -> run it in a worker thread.
+        try:
+            result = await run_in_threadpool(agent.run_turn, cid, user_content(text, image_file, media_type))
+        except AgentError as e:
+            raise HTTPException(422, str(e))
+        except anthropic.APIError as e:
+            log.exception("Claude API error")
+            raise HTTPException(502, friendly_api_error(e))
+        except Exception:
+            log.exception("chat failed")
+            raise HTTPException(500, "Something went wrong on the server. Details are in the server window.")
+
+        with db.tx() as c:
+            c.execute("INSERT INTO chat_view(conversation_id, role, text, image) VALUES (?,?,?,?)",
+                      (cid, "user", text, image_file))
+            cur = c.execute(
+                "INSERT INTO chat_view(conversation_id, role, text, tools_json, cost_usd) VALUES (?,?,?,?,?)",
+                (cid, "assistant", result.text, json.dumps(result.tools), result.cost_usd))
+            msg_id = cur.lastrowid
+        if first_turn:
+            background.add_task(set_title, cid, text or "Chart screenshot analysis")
+        return {"conversation_id": cid, "id": msg_id, "text": result.text, "tools": result.tools,
+                "cost_usd": round(result.cost_usd, 5), "model": result.model}
+
+    @app.get("/api/uploads/{name}")
+    def get_upload(name: str, _: str = Depends(require_user)):
+        path = settings.uploads_dir / name
+        if path.parent != settings.uploads_dir or not path.is_file():
+            raise HTTPException(404)
+        return FileResponse(path)
+
+    # --- market & risk (direct, without the AI) ---------------------------------------
+    @app.get("/api/market/price")
+    def market_price(symbol: str, _: str = Depends(require_user)):
+        try:
+            return t_get_price(tool_ctx(), {"symbol": symbol})
+        except MarketDataError as e:
+            raise HTTPException(400, str(e))
+
+    @app.get("/api/market/symbols")
+    def market_symbols(_: str = Depends(require_user)):
+        try:
+            return {"symbols": provider.list_symbols(), "source": tool_ctx().source}
+        except MarketDataError as e:
+            raise HTTPException(400, str(e))
+
+    @app.post("/api/risk/calc")
+    def risk_calc(body: RiskBody, _: str = Depends(require_user)):
+        inp = body.model_dump(exclude_none=True)
+        try:
+            out = t_calc_position_size(tool_ctx(), inp)
+        except (MarketDataError, RiskError, ValueError) as e:
+            raise HTTPException(400, str(e))
+        audit.log(db, "risk_calc", "calc_position_size", inp, out)
+        return out
+
+    # --- settings, costs, audit ---------------------------------------------------------
+    @app.get("/api/settings")
+    def get_settings(_: str = Depends(require_user)):
+        return {
+            "language": db.get_setting("language", "ar"),
+            **risk_settings(db, settings),
+            "models": {"analysis": settings.model_analysis, "routine": settings.model_routine,
+                       "effort": settings.analysis_effort},
+            "ai_configured": agent is not None,
+            "market": provider.status(),
+            "usage": costs.summary(db),
+            "execution_enabled": False,  # Phase 5
+        }
+
+    @app.put("/api/settings")
+    def put_settings(body: SettingsBody, _: str = Depends(require_user)):
+        values = body.model_dump(exclude_none=True)
+        if "language" in values and values["language"] not in ("ar", "en"):
+            raise HTTPException(400, "language must be ar or en")
+        current = risk_settings(db, settings)
+        new_default = values.get("default_risk_percent", current["default_risk_percent"])
+        new_max = values.get("max_risk_percent", current["max_risk_percent"])
+        if new_default > new_max:
+            raise HTTPException(400, "Default risk % cannot be above the maximum risk %.")
+        for k, v in values.items():
+            db.set_setting(k, v)
+        audit.log(db, "settings", "update", values, None)
+        return {"ok": True}
+
+    @app.get("/api/usage")
+    def usage(_: str = Depends(require_user)):
+        return costs.summary(db)
+
+    @app.get("/api/audit")
+    def audit_log(limit: int = 100, _: str = Depends(require_user)):
+        return audit.recent(db, max(1, min(limit, 500)))
+
+    # --- the phone app (static files) - must be mounted last ----------------------------
+    if settings.frontend_dir.exists():
+        app.mount("/", StaticFiles(directory=settings.frontend_dir, html=True), name="frontend")
+
+    return app

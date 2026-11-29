@@ -1,0 +1,11 @@
+# TradeMate backend dependencies
+anthropic>=2.14,<3        # Claude API (official SDK)
+fastapi>=0.115
+uvicorn[standard]>=0.30   # web server
+python-multipart>=0.0.9   # file uploads (chart screenshots)
+pandas>=2.2               # indicators
+numpy>=1.26
+cryptography>=42          # encrypts secrets inside .env
+
+# MetaTrader 5 bridge - only installs on Windows (that's fine, it's skipped elsewhere)
+MetaTrader5>=5.0.45; sys_platform == "win32"
