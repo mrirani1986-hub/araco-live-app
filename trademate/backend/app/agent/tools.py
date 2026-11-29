@@ -3,11 +3,13 @@ Tools the agent can call. Each tool = a JSON schema (what Claude sees) + a Pytho
 function (what actually runs). Every call is written to the audit log.
 
 Phase 1 tools: get_price, get_candles, compute_indicators, calc_position_size.
-Later phases add alerts, journal, account/positions and order tools.
+Phase 2 adds:  create_alert, list_alerts.
+Later phases add journal, account/positions and order tools.
 
-The tool list must stay the same for the whole life of a conversation (changing it
-mid-chat invalidates Claude's cache and earlier reasoning), so new phases' tools
-appear in NEW conversations.
+The tool list (and system prompt) must stay the same for the whole life of a
+conversation - changing them mid-chat makes Claude reject the earlier reasoning it
+saved. So each phase adds a new AGENT_VERSION; a conversation remembers the
+version it started with.
 """
 from __future__ import annotations
 
@@ -15,7 +17,7 @@ import json
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from .. import audit, indicators, risk
+from .. import alerts, audit, indicators, risk
 from ..config import Settings
 from ..db import Database
 from ..market import MarketDataError, MarketDataProvider, TIMEFRAMES, normalize_timeframe
@@ -87,9 +89,49 @@ TOOL_DEFINITIONS: list[dict] = [
         }, ["symbol", "entry", "stop_loss"]),
     },
 ]
+ALERT_TOOLS: list[dict] = [
+    {
+        "name": "create_alert",
+        "description": "Create an alert that notifies the user's phone when a condition becomes "
+                       "true. Fields by kind - price: level. rsi: timeframe, op, value. "
+                       "macd_cross: timeframe, direction. ema_cross: timeframe, direction, fast, "
+                       "slow (defaults 20/50). price_vs_ema: timeframe, op, period (default 200). "
+                       "Only create alerts the user asked for or agreed to.",
+        "input_schema": _schema({
+            "symbol": _SYMBOL,
+            "kind": {"type": "string", "enum": list(alerts.KINDS)},
+            "level": {"type": "number", "description": "price: the price level to watch."},
+            "timeframe": {**_TF, "description": "Indicator alerts: candle timeframe (default H1)."},
+            "op": {"type": "string", "enum": ["above", "below"],
+                   "description": "rsi / price_vs_ema: above or below. Optional for price (auto-detected)."},
+            "value": {"type": "number", "description": "rsi: threshold, e.g. 70 or 30."},
+            "direction": {"type": "string", "enum": ["bullish", "bearish"],
+                          "description": "macd_cross / ema_cross."},
+            "period": {"type": "integer", "description": "price_vs_ema: EMA period."},
+            "fast": {"type": "integer", "description": "ema_cross: fast EMA period."},
+            "slow": {"type": "integer", "description": "ema_cross: slow EMA period."},
+            "note": {"type": "string", "description": "Short reminder shown in the notification."},
+        }, ["symbol", "kind"]),
+    },
+    {
+        "name": "list_alerts",
+        "description": "The user's active alerts and the most recently triggered ones.",
+        "input_schema": _schema({}, []),
+    },
+]
+
 # Strict mode: Claude's tool inputs always match these schemas exactly.
-for _t in TOOL_DEFINITIONS:
+for _t in TOOL_DEFINITIONS + ALERT_TOOLS:
     _t["strict"] = True
+
+# Each version = (tools, system prompt). Never edit an existing version.
+from .prompts import SYSTEM_PROMPT_V1, SYSTEM_PROMPT_V2  # noqa: E402
+
+AGENT_VERSIONS: dict[int, tuple[list[dict], str]] = {
+    1: (TOOL_DEFINITIONS, SYSTEM_PROMPT_V1),
+    2: (TOOL_DEFINITIONS + ALERT_TOOLS, SYSTEM_PROMPT_V2),
+}
+CURRENT_AGENT_VERSION = 2
 
 
 # --- risk defaults (editable in Settings) ------------------------------------------
@@ -156,11 +198,29 @@ def t_calc_position_size(ctx: ToolContext, inp: dict) -> dict:
     return result
 
 
+def t_create_alert(ctx: ToolContext, inp: dict) -> dict:
+    params = {k: v for k, v in inp.items() if k not in ("symbol", "kind", "note")}
+    a = alerts.create(ctx.db, ctx.provider, inp["symbol"], inp["kind"], params,
+                      note=inp.get("note", ""), created_by="agent")
+    return {"created": True, "id": a["id"], "watches": a["description"], "current": a["current"],
+            "warning": a["warning"] or None, "source": ctx.source}
+
+
+def t_list_alerts(ctx: ToolContext, inp: dict) -> dict:
+    data = alerts.list_alerts(ctx.db)
+    slim = lambda a: {k: a[k] for k in ("id", "description", "note", "created_at",  # noqa: E731
+                                        "triggered_at", "trigger_value", "last_error") if a.get(k)}
+    return {"active": [slim(a) for a in data["active"]],
+            "recently_triggered": [slim(a) for a in data["triggered"][:10]]}
+
+
 TOOL_FUNCTIONS: dict[str, Callable[[ToolContext, dict], dict]] = {
     "get_price": t_get_price,
     "get_candles": t_get_candles,
     "compute_indicators": t_compute_indicators,
     "calc_position_size": t_calc_position_size,
+    "create_alert": t_create_alert,
+    "list_alerts": t_list_alerts,
 }
 
 
@@ -174,7 +234,7 @@ def run_tool(ctx: ToolContext, name: str, inp: dict[str, Any]) -> tuple[str, boo
             raise ToolInputError("'symbol' is empty")
         output = fn(ctx, inp)
         ok = True
-    except (MarketDataError, ToolInputError, risk.RiskError, ValueError, KeyError) as e:
+    except (MarketDataError, ToolInputError, risk.RiskError, alerts.AlertError, ValueError, KeyError) as e:
         output, ok = {"error": str(e)}, False
     except Exception as e:  # unexpected: report it to the model instead of crashing the chat
         output, ok = {"error": f"Internal error in {name}: {type(e).__name__}: {e}"}, False

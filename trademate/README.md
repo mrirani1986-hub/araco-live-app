@@ -14,7 +14,7 @@ Your API keys and broker details stay on the PC. The phone only ever sees the ap
 
 ---
 
-## What's in this version (Phase 1)
+## What's in this version (Phases 1 + 2)
 
 | Feature | Status |
 |---|---|
@@ -26,7 +26,9 @@ Your API keys and broker details stay on the PC. The phone only ever sees the ap
 | AI cost counter (today / month / total) | ✅ |
 | Login with password + PIN, auto-lock after 5 min | ✅ |
 | Audit log of every tool the AI uses | ✅ |
-| Alerts + notifications | Phase 2 |
+| Price & indicator alerts (RSI, MACD cross, EMA cross, close vs EMA) | ✅ Phase 2 |
+| Phone notifications (Web Push) + Telegram backup | ✅ Phase 2 |
+| Ask the AI to set alerts for you ("نبهني إذا وصل الذهب 2700") | ✅ Phase 2 |
 | Trade journal + stats | Phase 3 |
 | Account / positions from MT5 | Phase 4 |
 | Placing orders (with confirmation, demo first) | Phase 5 |
@@ -173,7 +175,48 @@ and whether the account is demo or real.
 
 ---
 
-## 9. Start TradeMate automatically when the PC starts (optional)
+## 9. Alerts and notifications (Phase 2)
+
+### Turn on notifications on your phone
+1. Open the **installed** TradeMate app (from the home screen icon, see step 7).
+2. Go to the **🔔 Alerts** tab and tap **Enable notifications**, then **Allow**.
+3. Tap **Send test**. A notification should appear within a few seconds.
+
+Notifications reach your phone through Google's push service, even when the app is
+closed. **The PC must be on and TradeMate running** to check alerts and send them.
+
+### Create an alert
+- **In the Alerts tab:** choose the symbol and type, fill in the fields, then tap **Create alert**.
+- **Or ask in chat:** "نبهني إذا وصل الذهب 2700", or "alert me when EURUSD H1 RSI goes below 30".
+  The AI asks before creating alerts. Alerts it created are marked *by assistant*.
+
+| Type | Example | Fires when |
+|---|---|---|
+| Price reaches a level | XAUUSD 2700 | the price touches the level. Up or down is detected automatically. |
+| RSI | H1, above 70 | RSI(14) moves above/below the value |
+| MACD cross | H4, bullish | the MACD line crosses its signal line |
+| EMA cross | H1, EMA20/EMA50, bullish | the fast EMA crosses the slow EMA |
+| Close vs EMA | D1, below EMA200 | a candle closes on the other side of the EMA |
+
+Good to know:
+- Alerts are checked every 30 seconds (`ALERT_CHECK_SECONDS` in `.env`).
+- Indicator alerts look at **closed candles only**, so a candle that's still forming can't trigger a false alarm.
+- An alert fires **once**, when the condition **becomes** true. If it's already true when you create it, the app warns you and waits for the next time.
+- After an alert fires it moves to **Triggered**. Tap **Re-arm** to watch it again.
+- Alerts only notify you. They never open or close trades.
+
+## 10. Telegram backup (optional)
+
+If a push notification can't be delivered (for example, you turned notifications off),
+TradeMate can send the alert to Telegram instead.
+
+1. In Telegram, open **@BotFather**, send `/newbot`, choose a name, and copy the **token** it gives you.
+2. On the PC, put it in `.env`: `TELEGRAM_BOT_TOKEN=...`, then run `python -m app.cli encrypt-env` and restart TradeMate.
+3. In Telegram, open your new bot and send it any message (e.g. `hi`).
+4. In the app: **Alerts → Telegram (backup) → Connect Telegram**. You'll get a "✅ connected" message in Telegram.
+5. Choose when to use it: **only if push fails** (default), **always**, or **off**.
+
+## 11. Start TradeMate automatically when the PC starts (optional)
 
 1. Create a file `C:\TradeMate\start-trademate.bat` containing:
    ```bat
@@ -189,7 +232,7 @@ and whether the account is demo or real.
 
 ---
 
-## 10. How much does the AI cost?
+## 12. How much does the AI cost?
 
 Every answer shows its cost, and **Settings → AI cost** shows today, this month and all time.
 Rough guide:
@@ -200,6 +243,7 @@ Rough guide:
 | **Quick** | Claude Haiku 5.5 | under $0.01 |
 
 - The price check and the lot calculator in the **Market** tab don't use the AI, so they're free.
+- **Alerts don't use the AI**, so they're free no matter how many you have. Only asking the AI to create one costs a little.
 - Chart screenshots add a little (the app shrinks them first).
 - Long chats cost more per question, because the AI re-reads the chat. Start a **new chat** (＋) for each new idea.
 - Set a monthly spending limit at https://console.anthropic.com (Settings → Limits).
@@ -214,7 +258,7 @@ re-runs it on a recommended backup model. This is the "fallback" setting in
 
 ---
 
-## 11. Security checklist ✅
+## 13. Security checklist ✅
 
 - [ ] `.env` secrets encrypted (`python -m app.cli encrypt-env`) and `master.key` backed up on a USB stick.
 - [ ] `HOST=127.0.0.1` in `.env`. That way only Tailscale's HTTPS can reach the app.
@@ -229,18 +273,19 @@ re-runs it on a recommended backup model. This is the "fallback" setting in
 
 ---
 
-## 12. Backups
+## 14. Backups
 
 Everything lives in `backend\data\`:
 - `trademate.db`: chats, settings, costs, audit log
 - `uploads\`: your chart screenshots
 - `master.key`: needed to read the encrypted `.env`
+- `vapid_private.pem`: your notification key. If it's lost, just tap *Enable notifications* again on the phone.
 
 Stop TradeMate and copy the whole `data` folder somewhere safe (USB or cloud) every week.
 
 ---
 
-## 13. Problems?
+## 15. Problems?
 
 | Problem | Fix |
 |---|---|
@@ -252,6 +297,10 @@ Stop TradeMate and copy the whole `data` folder somewhere safe (USB or cloud) ev
 | *Add to Home screen* missing | Use the `https://` address (not `http://`) in Chrome. |
 | Asked for PIN often | Change `PIN_LOCK_MINUTES` in `.env` (default 5). |
 | Forgot password / PIN | On the PC: `python -m app.cli set-password` |
+| *Enable notifications* is greyed out | Notifications are blocked: Chrome → ⋮ → Settings → Site settings → Notifications → allow your `ts.net` address. |
+| Test notification says *not delivered* | Enable notifications first, or connect Telegram. Check that the PC has internet. |
+| Alert shows an error | Usually MT5 is closed or the symbol name is wrong. It retries automatically every check. |
+| Notifications stopped after reinstalling the app | Tap *Enable notifications* again. Old phones are removed automatically. |
 
 ---
 
@@ -272,6 +321,10 @@ trademate/
 │   │   ├── costs.py           Claude API cost counter (price table here)
 │   │   ├── indicators.py      RSI, MACD, EMA, ATR, support/resistance (pandas)
 │   │   ├── risk.py            position-size calculator
+│   │   ├── alerts.py          alert conditions + background checker (Phase 2)
+│   │   ├── notifier.py        sends notifications: Web Push, then Telegram
+│   │   ├── webpush.py         Web Push encryption (RFC 8291) + VAPID signing
+│   │   ├── telegram.py        Telegram bot messages
 │   │   ├── cli.py             set-password, encrypt-env, check
 │   │   ├── market/            data sources: mock.py (fake), mt5.py (MetaTrader 5)
 │   │   └── agent/             prompts.py (rules), tools.py (what the AI can call), loop.py
@@ -284,3 +337,7 @@ How the AI works: `agent/loop.py` sends your message to Claude with the tool lis
 backend runs them, logs them to the audit log, and sends the results back. This repeats
 until Claude writes the answer. The system prompt forbids stating any number that didn't
 come from a tool.
+
+Each phase adds a new *agent version* (prompt + tool list) in `agent/tools.py`. A chat
+keeps the version it started with, because changing Claude's tools mid-chat invalidates
+its saved reasoning. Start a **new chat** to use the newest tools.

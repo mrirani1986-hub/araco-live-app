@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import secrets as pysecrets
-from pathlib import Path
+from contextlib import asynccontextmanager
 from typing import Any
 
 import anthropic
@@ -20,12 +20,14 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from . import audit, auth, costs
+from . import alerts, audit, auth, costs, telegram
 from .agent.loop import Agent, AgentError, friendly_api_error, user_content
-from .agent.tools import ToolContext, risk_settings, t_calc_position_size, t_get_price
+from .agent.tools import (CURRENT_AGENT_VERSION, ToolContext, risk_settings, t_calc_position_size,
+                          t_get_price)
 from .config import Settings, load_settings
 from .db import Database
 from .market import MarketDataError, MarketDataProvider, make_provider
+from .notifier import Notifier
 from .risk import RiskError
 
 log = logging.getLogger("trademate")
@@ -72,15 +74,48 @@ class RiskBody(BaseModel):
     balance: float | None = None
 
 
+class AlertBody(BaseModel):
+    symbol: str = Field(max_length=40)
+    kind: str
+    level: float | None = None
+    timeframe: str | None = None
+    op: str | None = None
+    value: float | None = None
+    direction: str | None = None
+    period: int | None = None
+    fast: int | None = None
+    slow: int | None = None
+    note: str = Field(default="", max_length=300)
+
+
+class PushKeys(BaseModel):
+    p256dh: str = Field(max_length=200)
+    auth: str = Field(max_length=100)
+
+
+class PushSubscription(BaseModel):
+    endpoint: str = Field(max_length=1000)
+    keys: PushKeys
+
+
+class Unsubscribe(BaseModel):
+    endpoint: str = Field(max_length=1000)
+
+
 class SettingsBody(BaseModel):
     language: str | None = None
+    telegram_mode: str | None = None
     paper_balance: float | None = Field(default=None, gt=0)
     default_risk_percent: float | None = Field(default=None, gt=0, le=10)
     max_risk_percent: float | None = Field(default=None, gt=0, le=10)
 
 
 def create_app(settings: Settings | None = None, provider: MarketDataProvider | None = None,
-               client: Any = None) -> FastAPI:
+               client: Any = None, http: Any = None, run_background: bool = False) -> FastAPI:
+    """
+    Build the app. `client` (Claude) and `http` (push/Telegram) can be fakes in tests.
+    run_background=True starts the alert checker (run.py does this).
+    """
     settings = settings or load_settings()
     settings.uploads_dir.mkdir(parents=True, exist_ok=True)
     db = Database(settings.db_path)
@@ -88,9 +123,19 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
     if client is None and settings.anthropic_api_key:
         client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
     agent = Agent(db, client, settings, provider) if client else None
+    notifier = Notifier(db, settings, http)
+    checker = alerts.AlertChecker(db, provider, notifier, settings.alert_check_seconds)
 
-    app = FastAPI(title="TradeMate", docs_url=None, redoc_url=None, openapi_url=None)
+    @asynccontextmanager
+    async def lifespan(_app):
+        if run_background:
+            checker.start()
+        yield
+        checker.stop()
+
+    app = FastAPI(title="TradeMate", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.db, app.state.settings, app.state.provider = db, settings, provider
+    app.state.notifier = notifier
 
     # --- security headers + CSRF check on every request ---------------------------
     @app.middleware("http")
@@ -168,7 +213,8 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
     def new_conversation(mode: str) -> int:
         mode = "quick" if mode == "quick" else "analysis"
         model = settings.model_routine if mode == "quick" else settings.model_analysis
-        cur = db.execute("INSERT INTO conversations(mode, model) VALUES (?, ?)", (mode, model))
+        cur = db.execute("INSERT INTO conversations(mode, model, agent_version) VALUES (?, ?, ?)",
+                         (mode, model, CURRENT_AGENT_VERSION))
         return cur.lastrowid
 
     @app.get("/api/conversations")
@@ -299,6 +345,9 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
             "market": provider.status(),
             "usage": costs.summary(db),
             "execution_enabled": False,  # Phase 5
+            "notifications": {"push_devices": notifier.subscription_count(),
+                              "telegram": notifier.telegram_status(),
+                              "alert_check_seconds": settings.alert_check_seconds},
         }
 
     @app.put("/api/settings")
@@ -306,6 +355,8 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
         values = body.model_dump(exclude_none=True)
         if "language" in values and values["language"] not in ("ar", "en"):
             raise HTTPException(400, "language must be ar or en")
+        if "telegram_mode" in values and values["telegram_mode"] not in ("off", "fallback", "always"):
+            raise HTTPException(400, "telegram_mode must be off, fallback or always")
         current = risk_settings(db, settings)
         new_default = values.get("default_risk_percent", current["default_risk_percent"])
         new_max = values.get("max_risk_percent", current["max_risk_percent"])
@@ -315,6 +366,72 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
             db.set_setting(k, v)
         audit.log(db, "settings", "update", values, None)
         return {"ok": True}
+
+    # --- alerts (Phase 2) ---------------------------------------------------------------
+    @app.get("/api/alerts")
+    def get_alerts(_: str = Depends(require_user)):
+        return alerts.list_alerts(db)
+
+    @app.post("/api/alerts")
+    def post_alert(body: AlertBody, _: str = Depends(require_user)):
+        params = body.model_dump(exclude_none=True, exclude={"symbol", "kind", "note"})
+        try:
+            return alerts.create(db, provider, body.symbol, body.kind, params, note=body.note)
+        except (alerts.AlertError, MarketDataError, ValueError) as e:
+            raise HTTPException(400, str(e))
+
+    @app.delete("/api/alerts/{alert_id}")
+    def delete_alert(alert_id: int, _: str = Depends(require_user)):
+        alerts.delete(db, alert_id)
+        return {"ok": True}
+
+    @app.post("/api/alerts/{alert_id}/rearm")
+    def rearm_alert(alert_id: int, _: str = Depends(require_user)):
+        try:
+            return alerts.rearm(db, provider, alert_id)
+        except (alerts.AlertError, MarketDataError) as e:
+            raise HTTPException(400, str(e))
+
+    @app.post("/api/alerts/check")
+    def check_alerts_now(_: str = Depends(require_user)):
+        return {"fired": alerts.check_once(db, provider, notifier)}
+
+    # --- notifications ---------------------------------------------------------------------
+    @app.get("/api/push/key")
+    def push_key(_: str = Depends(require_user)):
+        return {"public_key": notifier.public_key}
+
+    @app.post("/api/push/subscribe")
+    def push_subscribe(body: PushSubscription, _: str = Depends(require_user)):
+        try:
+            notifier.subscribe(body.model_dump())
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        audit.log(db, "settings", "push_subscribe", None, "ok")
+        return {"ok": True, "devices": notifier.subscription_count()}
+
+    @app.post("/api/push/unsubscribe")
+    def push_unsubscribe(body: Unsubscribe, _: str = Depends(require_user)):
+        notifier.unsubscribe(body.endpoint)
+        return {"ok": True}
+
+    @app.post("/api/notify/test")
+    def notify_test(_: str = Depends(require_user)):
+        ar = db.get_setting("language", "ar") == "ar"
+        return notifier.notify("🔔 TradeMate",
+                               "تنبيه تجريبي - الإشعارات تعمل ✅" if ar else "Test alert - notifications work ✅",
+                               tag="test")
+
+    @app.get("/api/notifications")
+    def notifications(_: str = Depends(require_user)):
+        return notifier.recent()
+
+    @app.post("/api/telegram/connect")
+    def telegram_connect(_: str = Depends(require_user)):
+        try:
+            return notifier.connect_telegram()
+        except telegram.TelegramError as e:
+            raise HTTPException(400, str(e))
 
     @app.get("/api/usage")
     def usage(_: str = Depends(require_user)):

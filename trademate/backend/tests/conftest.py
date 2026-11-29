@@ -91,13 +91,16 @@ def logged_in_client(settings, provider):
 
     from app.main import create_app
 
+    from .fakes import FakeHttp
     fake = FakeClient([])
-    app = create_app(settings, provider=provider, client=fake)
+    http = FakeHttp()
+    app = create_app(settings, provider=provider, client=fake, http=http)
     auth.set_credentials(app.state.db, PASSWORD, PIN)
     c = TestClient(app, base_url="https://testserver")
     c.headers["x-trademate"] = "1"
     r = c.post("/api/login", json={"password": PASSWORD, "pin": PIN})
     assert r.status_code == 200, r.text
     c.fake = fake
+    c.http = http
     c.app_db = app.state.db
     return c

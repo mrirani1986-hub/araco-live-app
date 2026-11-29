@@ -62,6 +62,9 @@ class Settings:
     session_days: int = 30
     pin_lock_minutes: int = 5         # ask for PIN again after this much inactivity
     paper_balance: float = 10000.0    # used by the risk calculator until a broker is connected
+    telegram_bot_token: str = ""
+    vapid_contact: str = "mailto:trademate@example.com"  # shown to push services, not to people
+    alert_check_seconds: int = 30
     extra: dict[str, str] = field(default_factory=dict)
 
     @property
@@ -106,4 +109,7 @@ def load_settings(env_path: Path | None = None, data_dir: Path | None = None) ->
         session_days=int(get("SESSION_DAYS", "30")),
         pin_lock_minutes=int(get("PIN_LOCK_MINUTES", "5")),
         paper_balance=float(get("PAPER_BALANCE", "10000")),
+        telegram_bot_token=secret("TELEGRAM_BOT_TOKEN"),
+        vapid_contact=get("VAPID_CONTACT", "mailto:trademate@example.com"),
+        alert_check_seconds=max(10, int(get("ALERT_CHECK_SECONDS", "30"))),
     )

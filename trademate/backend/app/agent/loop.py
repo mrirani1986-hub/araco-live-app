@@ -23,8 +23,8 @@ import anthropic
 
 from .. import costs
 from ..db import Database
-from .prompts import SYSTEM_PROMPT, TITLE_PROMPT
-from .tools import TOOL_DEFINITIONS, ToolContext, run_tool
+from .prompts import TITLE_PROMPT
+from .tools import AGENT_VERSIONS, ToolContext, run_tool
 
 log = logging.getLogger("trademate.agent")
 
@@ -102,12 +102,13 @@ class Agent:
         # `client` is an anthropic.Anthropic() instance (tests pass a fake one).
         self.db, self.client, self.settings, self.provider = db, client, settings, provider
 
-    def _create(self, model: str, messages: list[dict], final: bool):
+    def _create(self, model: str, messages: list[dict], final: bool, version: int):
+        tools, system = AGENT_VERSIONS[version]
         common = dict(
             model=model,
             max_tokens=MAX_TOKENS,
-            system=SYSTEM_PROMPT,
-            tools=TOOL_DEFINITIONS,
+            system=system,
+            tools=tools,
             messages=messages,
             thinking={"type": "adaptive"},
             cache_control={"type": "ephemeral"},  # cache system + tools + history
@@ -130,6 +131,8 @@ class Agent:
         if not conv:
             raise AgentError("Conversation not found")
         model = conv["model"]
+        version = conv.get("agent_version") or 1
+        allowed = {t["name"] for t in AGENT_VERSIONS[version][0]}
         ctx = ToolContext(self.db, self.provider, self.settings, conversation_id)
         history = load_history(self.db, conversation_id)
         turn: list[dict] = [{"role": "user", "content": content}]
@@ -137,7 +140,7 @@ class Agent:
 
         for step in range(MAX_STEPS + 1):
             request_msgs = expand_uploads(history + turn, self.settings.uploads_dir)
-            resp = self._create(model, request_msgs, final=(step == MAX_STEPS))
+            resp = self._create(model, request_msgs, final=(step == MAX_STEPS), version=version)
             result.cost_usd += costs.record(self.db, resp.model, "chat", resp.usage)
             result.model = resp.model
             result.stop_reason = resp.stop_reason
@@ -159,7 +162,10 @@ class Agent:
             # Run every requested tool; all results go back in ONE user message.
             results = []
             for tu in tool_uses:
-                output, is_error = run_tool(ctx, tu.name, dict(tu.input))
+                if tu.name in allowed:
+                    output, is_error = run_tool(ctx, tu.name, dict(tu.input))
+                else:
+                    output, is_error = json.dumps({"error": f"Tool {tu.name} is not available"}), True
                 results.append({"type": "tool_result", "tool_use_id": tu.id,
                                 "content": output, "is_error": is_error})
                 result.tools.append({"name": tu.name, "input": dict(tu.input), "ok": not is_error})

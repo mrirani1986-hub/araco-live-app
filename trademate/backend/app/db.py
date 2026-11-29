@@ -85,6 +85,43 @@ CREATE TABLE IF NOT EXISTS audit_log (
     conversation_id INTEGER
 );
 
+-- Phase 2: alerts. `state` is whether the condition was true at the last check;
+-- an alert fires when it changes from false to true (a fresh cross, not a repeat).
+CREATE TABLE IF NOT EXISTS alerts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    symbol TEXT NOT NULL,
+    kind TEXT NOT NULL,                          -- price | rsi | macd_cross | ema_cross | price_vs_ema
+    params_json TEXT NOT NULL,
+    description TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'active',       -- active | triggered
+    state INTEGER,                               -- last known condition state (0/1)
+    created_by TEXT NOT NULL DEFAULT 'user',     -- user | agent
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    last_checked TEXT,
+    last_value REAL,
+    last_detail TEXT,                            -- readable reading, e.g. "RSI 54.2"
+    last_error TEXT,
+    triggered_at TEXT,
+    trigger_value REAL
+);
+
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+    endpoint TEXT PRIMARY KEY,
+    keys_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at TEXT NOT NULL DEFAULT (datetime('now')),
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    alert_id INTEGER,
+    channels TEXT NOT NULL DEFAULT '',
+    errors TEXT NOT NULL DEFAULT ''
+);
+
 -- Claude API usage, for the cost counter in Settings.
 CREATE TABLE IF NOT EXISTS api_usage (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -111,7 +148,16 @@ class Database:
         self._conn.execute("PRAGMA foreign_keys = ON")
         self._conn.execute("PRAGMA journal_mode = WAL")
         self._conn.executescript(SCHEMA)
+        self._migrate()
         self._conn.commit()
+
+    def _migrate(self) -> None:
+        """Add columns introduced after Phase 1 to existing databases."""
+        cols = {r[1] for r in self._conn.execute("PRAGMA table_info(conversations)")}
+        if "agent_version" not in cols:
+            # Conversations made before Phase 2 keep the Phase 1 prompt and tools.
+            self._conn.execute(
+                "ALTER TABLE conversations ADD COLUMN agent_version INTEGER NOT NULL DEFAULT 1")
 
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:

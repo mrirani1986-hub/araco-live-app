@@ -98,6 +98,7 @@
     } catch (_) { /* shown when needed */ }
     const lastId = Number(localGet("conversation")) || null;
     if (lastId) openConversation(lastId).catch(() => newChat()); else newChat();
+    if (location.hash.length > 1) switchTab(location.hash.slice(1));
   }
 
   // Lock when the app was in the background longer than the lock time
@@ -133,14 +134,25 @@
   $$(".lang-toggle").forEach(b => b.addEventListener("click", toggleLang));
 
   // ---------- tabs ----------
-  $$(".tabbar button").forEach(btn => btn.addEventListener("click", () => {
-    $$(".tabbar button").forEach(b => b.classList.toggle("active", b === btn));
-    ["chat", "market", "settings"].forEach(name => { $("#tab-" + name).hidden = name !== btn.dataset.tab; });
-    $("#btn-new").hidden = $("#btn-history").hidden = $("#top-sub").hidden = btn.dataset.tab !== "chat";
-    if (btn.dataset.tab === "settings") loadSettings();
-    if (btn.dataset.tab !== "chat") $("#top-title").textContent = t("tab_" + btn.dataset.tab);
+  const TABS = ["chat", "alerts", "market", "settings"];
+  let alertsTimer = null;
+  function switchTab(name) {
+    if (!TABS.includes(name)) name = "chat";
+    $$(".tabbar button").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+    TABS.forEach(n => { $("#tab-" + n).hidden = n !== name; });
+    $("#btn-new").hidden = $("#btn-history").hidden = $("#top-sub").hidden = name !== "chat";
+    if (name === "settings") loadSettings();
+    clearInterval(alertsTimer);
+    if (name === "alerts") { loadAlerts(); alertsTimer = setInterval(loadAlerts, 30000); }
+    if (name !== "chat") $("#top-title").textContent = t("tab_" + name);
     else updateTitle();
+  }
+  $$(".tabbar button").forEach(btn => btn.addEventListener("click", () => {
+    history.replaceState(null, "", btn.dataset.tab === "chat" ? location.pathname : "#" + btn.dataset.tab);
+    switchTab(btn.dataset.tab);
   }));
+  // Notification taps open "/#alerts"
+  window.addEventListener("hashchange", () => { if (!$("#screen-app").hidden) switchTab(location.hash.slice(1)); });
 
   function updateSubtitle() {
     const s = state.settings;
@@ -336,6 +348,143 @@
   }
   $("#btn-history").addEventListener("click", openDrawer);
   $(".drawer-bg").addEventListener("click", () => { $("#drawer").hidden = true; });
+
+
+  // ---------- alerts tab (Phase 2) ----------
+  function showKindFields() {
+    const kind = $("#alert-form [name=kind]").value;
+    $$("#alert-form [data-kinds]").forEach(el => { el.hidden = !el.dataset.kinds.split(" ").includes(kind); });
+  }
+  $("#alert-form [name=kind]").addEventListener("change", showKindFields);
+  showKindFields();
+
+  $("#alert-form").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const f = ev.target, msg = $("#alert-msg");
+    const body = { symbol: f.symbol.value, kind: f.kind.value, note: f.note.value };
+    $$("[data-kinds]", f).forEach(lbl => {
+      if (lbl.hidden) return;
+      const input = $("input, select", lbl);
+      if (input.value === "") return;
+      body[input.name] = input.type === "number" ? Number(input.value) : input.value;
+    });
+    try {
+      const a = await api("/api/alerts", { method: "POST", json: body });
+      msg.className = "ok small";
+      msg.textContent = `${t("alert_created")}: ${state.lang === "ar" ? a.description_ar : a.description} · ${t("now_value")}: ${a.current}` + (a.warning ? `\n⚠ ${a.warning}` : "");
+      f.note.value = ""; if (f.level) f.level.value = "";
+      loadAlerts();
+    } catch (e) { msg.className = "error"; msg.textContent = e.message; }
+  });
+
+  function alertItem(a, triggered) {
+    const li = document.createElement("li");
+    const sub = triggered
+      ? `${t("fired_at")} ${esc((a.triggered_at || "").slice(5, 16))} @ ${esc(String(a.trigger_value ?? ""))}`
+      : (a.last_error ? `<span class="error">${t("error_label")}: ${esc(a.last_error)}</span>`
+                      : (a.last_detail ? `${t("now_value")}: ${esc(a.last_detail)}` : ""));
+    li.innerHTML = `<div class="ai">
+        <div class="ad" dir="auto">${esc(state.lang === "ar" ? a.description_ar : a.description)}${a.created_by === "agent" ? ` <span class="badge ok">${t("by_ai")}</span>` : ""}</div>
+        ${a.note ? `<div class="an" dir="auto">📝 ${esc(a.note)}</div>` : ""}
+        <div class="as">${sub}</div></div>
+      <div class="acts">
+        ${triggered ? `<button type="button" class="btn small-btn rearm">${t("rearm")}</button>` : ""}
+        <button type="button" class="icon-btn del" aria-label="${t("delete")}">
+          <svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg></button></div>`;
+    $(".del", li).addEventListener("click", async () => {
+      await api("/api/alerts/" + a.id, { method: "DELETE" }); loadAlerts();
+    });
+    if (triggered) $(".rearm", li).addEventListener("click", async () => {
+      try { await api(`/api/alerts/${a.id}/rearm`, { method: "POST" }); loadAlerts(); } catch (e) { toast(e.message); }
+    });
+    return li;
+  }
+
+  async function loadAlerts() {
+    try {
+      const data = await api("/api/alerts");
+      const fill = (sel, list, trig) => {
+        const ul = $(sel); ul.innerHTML = "";
+        if (!list.length) ul.innerHTML = `<li class="muted">${t("no_alerts")}</li>`;
+        list.forEach(a => ul.appendChild(alertItem(a, trig)));
+      };
+      fill("#active-alerts", data.active, false);
+      fill("#triggered-alerts", data.triggered, true);
+      $("#active-count").textContent = data.active.length ? `(${data.active.length})` : "";
+      const hist = await api("/api/notifications");
+      $("#notif-history").innerHTML = hist.map(n =>
+        `<div><span class="t">${esc(n.at.slice(5, 16))}</span><span class="n" dir="auto">${esc(n.title)} — ${esc(n.body)}
+          <br><small class="${n.channels ? "muted" : "error"}">${n.channels ? t("sent") + ": " + esc(n.channels) : t("not_delivered")}</small></span></div>`).join("")
+        || `<p class="muted small">${t("no_alerts")}</p>`;
+      const s = await api("/api/settings"); state.settings = s;
+      const tg = s.notifications.telegram;
+      $("#tg-status").textContent = !tg.token_configured ? t("tg_no_token")
+        : tg.chat_connected ? `✅ ${t("tg_connected")} ${tg.chat_name}` : t("tg_not_connected");
+      $("#btn-tg-connect").disabled = !tg.token_configured;
+      $("#tg-mode").value = tg.mode;
+      refreshPushStatus();
+    } catch (_) { /* handled by api() */ }
+  }
+
+  // Web Push: the phone gives us an address; the PC sends encrypted messages to it.
+  function b64ToBytes(b64) {
+    const pad = "=".repeat((4 - b64.length % 4) % 4);
+    const raw = atob((b64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
+    return Uint8Array.from(raw, c => c.charCodeAt(0));
+  }
+  const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+
+  async function currentSubscription() {
+    if (!pushSupported()) return null;
+    const reg = await navigator.serviceWorker.ready;
+    return reg.pushManager.getSubscription();
+  }
+
+  async function refreshPushStatus() {
+    const el = $("#push-status"), btn = $("#btn-push");
+    if (!pushSupported()) { el.textContent = t("push_unsupported"); btn.disabled = true; return; }
+    if (Notification.permission === "denied") { el.textContent = t("push_blocked"); btn.disabled = true; return; }
+    const sub = await currentSubscription();
+    const n = state.settings?.notifications?.push_devices ?? 0;
+    el.textContent = (sub ? t("push_on") : t("push_off")) + ` · ${n} ${t("devices")}`;
+    btn.textContent = sub ? t("disable_push") : t("enable_push");
+    btn.classList.toggle("primary", !sub);
+    btn.disabled = false;
+  }
+
+  $("#btn-push").addEventListener("click", async () => {
+    try {
+      const existing = await currentSubscription();
+      if (existing) {
+        await api("/api/push/unsubscribe", { method: "POST", json: { endpoint: existing.endpoint } });
+        await existing.unsubscribe();
+      } else {
+        const perm = await Notification.requestPermission();
+        if (perm !== "granted") { toast(t("push_blocked")); return refreshPushStatus(); }
+        const { public_key } = await api("/api/push/key");
+        const reg = await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(public_key) });
+        await api("/api/push/subscribe", { method: "POST", json: sub.toJSON() });
+      }
+      state.settings = await api("/api/settings");
+      refreshPushStatus();
+    } catch (e) { toast(e.message || String(e)); }
+  });
+
+  $("#btn-test-notify").addEventListener("click", async () => {
+    try {
+      const r = await api("/api/notify/test", { method: "POST" });
+      toast(r.delivered ? `${t("sent")}: ${r.channels.join(", ")}` : t("not_delivered"));
+      loadAlerts();
+    } catch (e) { toast(e.message); }
+  });
+
+  $("#btn-tg-connect").addEventListener("click", async () => {
+    try { const c = await api("/api/telegram/connect", { method: "POST" }); toast(`✅ ${t("tg_connected")} ${c.name}`); loadAlerts(); }
+    catch (e) { toast(e.message, 6000); }
+  });
+  $("#tg-mode").addEventListener("change", ev =>
+    api("/api/settings", { method: "PUT", json: { telegram_mode: ev.target.value } }).catch(e => toast(e.message)));
 
   // ---------- market tab ----------
   async function loadSymbols() {

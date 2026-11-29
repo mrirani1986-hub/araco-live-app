@@ -10,7 +10,8 @@ PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 100
 
 
 def make_client(settings, provider):
-    app = create_app(settings, provider=provider, client=None)
+    from .fakes import FakeHttp
+    app = create_app(settings, provider=provider, client=None, http=FakeHttp())
     auth.set_credentials(app.state.db, PASSWORD, PIN)
     c = TestClient(app, base_url="https://testserver")
     c.headers["x-trademate"] = "1"
@@ -137,3 +138,54 @@ def test_security_headers(logged_in_client):
 def test_frontend_is_served(logged_in_client):
     r = logged_in_client.get("/")
     assert r.status_code == 200 and "TradeMate" in r.text
+
+
+def test_new_conversations_use_current_agent_version(logged_in_client):
+    from app.agent.tools import CURRENT_AGENT_VERSION
+    cid = logged_in_client.post("/api/conversations", json={"mode": "analysis"}).json()["id"]
+    row = logged_in_client.app_db.one("SELECT agent_version FROM conversations WHERE id = ?", (cid,))
+    assert row["agent_version"] == CURRENT_AGENT_VERSION
+
+
+def test_alerts_api_flow(logged_in_client):
+    c = logged_in_client
+    r = c.post("/api/alerts", json={"symbol": "gold", "kind": "price", "level": 99999, "note": "far"})
+    assert r.status_code == 200, r.text
+    aid = r.json()["id"]
+    assert r.json()["params"]["direction"] == "above"
+    r = c.post("/api/alerts", json={"symbol": "EURUSD", "kind": "rsi", "timeframe": "M15", "op": "below", "value": 30})
+    assert r.status_code == 200
+    assert c.post("/api/alerts", json={"symbol": "EURUSD", "kind": "rsi", "value": 500}).status_code == 400
+    lst = c.get("/api/alerts").json()
+    assert len(lst["active"]) == 2 and lst["triggered"] == []
+    assert c.post("/api/alerts/check").json() == {"fired": []}
+    assert c.delete(f"/api/alerts/{aid}").status_code == 200
+    assert len(c.get("/api/alerts").json()["active"]) == 1
+    assert any(a["name"] == "alert_created" for a in c.get("/api/audit").json())
+
+
+def test_push_subscribe_and_test_notification(logged_in_client):
+    c = logged_in_client
+    key = c.get("/api/push/key").json()["public_key"]
+    assert len(key) == 87  # 65 bytes, base64url
+    sub = {"endpoint": "https://fcm.googleapis.com/fcm/send/xyz",
+           "keys": {"p256dh": "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM",
+                    "auth": "tBHItJI5svbpez7KI4CCXg"}}
+    assert c.post("/api/push/subscribe", json=sub).json()["devices"] == 1
+    r = c.post("/api/notify/test").json()
+    assert r["channels"] == ["push x1"]
+    assert c.http.pushes()[0]["url"] == sub["endpoint"]
+    assert c.get("/api/notifications").json()[0]["channels"] == "push x1"
+    s = c.get("/api/settings").json()["notifications"]
+    assert s["push_devices"] == 1 and s["telegram"]["mode"] == "fallback"
+    assert "token" not in str(s["telegram"]).replace("token_configured", "")  # never the token itself
+    c.post("/api/push/unsubscribe", json={"endpoint": sub["endpoint"]})
+    assert c.get("/api/settings").json()["notifications"]["push_devices"] == 0
+
+
+def test_telegram_mode_setting(logged_in_client):
+    c = logged_in_client
+    assert c.put("/api/settings", json={"telegram_mode": "always"}).status_code == 200
+    assert c.put("/api/settings", json={"telegram_mode": "loud"}).status_code == 400
+    r = c.post("/api/telegram/connect")
+    assert r.status_code == 400 and "TELEGRAM_BOT_TOKEN" in r.json()["detail"]
