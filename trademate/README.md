@@ -41,8 +41,11 @@ TradeMate **cannot place trades** in this version. The code for orders doesn't e
 
 1. **A Windows PC** that stays on while you want to use the app.
 2. **MetaTrader 5** from Amana, logged in to your **demo** account.
-3. **Python 3.12** from https://www.python.org/downloads/windows/.
-   During install, **tick "Add python.exe to PATH"**.
+3. **Python 3.12**, using the classic installer:
+   https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe
+   On the first screen, **tick "Add python.exe to PATH"**, then click *Install Now*.
+   (Don't use the new "Python Install Manager" from the main download page. It can
+   clash with a copy from the Microsoft Store.)
 4. **An Anthropic API key**: https://console.anthropic.com → *API keys* → *Create key*.
    Add a small amount of credit (for example $10) and set a monthly limit under *Limits*.
 5. **A free Tailscale account** (https://tailscale.com). This gives you a private HTTPS
@@ -289,7 +292,8 @@ Stop TradeMate and copy the whole `data` folder somewhere safe (USB or cloud) ev
 
 | Problem | Fix |
 |---|---|
-| `python` is not recognized | Reinstall Python and tick **Add to PATH**, then open a new PowerShell. |
+| `python` is not recognized | Install Python with the classic installer from step 1 and tick **Add python.exe to PATH**. Then **close PowerShell and open a new one**. If it still fails: Windows Settings → Apps → Advanced app settings → **App execution aliases** → turn **off** `python.exe` and `python3.exe`. |
+| *Python Install Manager installation failed … already installed* | Ignore that installer. Use the classic installer link from step 1. |
 | Chat says *API key is missing or invalid* | Check `ANTHROPIC_API_KEY` in `.env`, run `encrypt-env` again, restart. |
 | *Cannot connect to MetaTrader 5* | Open MT5 and log in. If you have 2 MT5s, set `MT5_PATH` to the right `terminal64.exe`. |
 | *Symbol not found at your broker* | Check the exact name in MT5 Market Watch (right-click → *Show All*). |
