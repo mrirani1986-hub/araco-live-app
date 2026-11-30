@@ -61,10 +61,15 @@ Change the first line to wherever you downloaded the project.
 
 ```powershell
 cd C:\TradeMate\trademate\backend
-python -m venv .venv
+& "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe" -m venv .venv
 .\.venv\Scripts\Activate.ps1
+python --version
 pip install -r requirements-dev.txt
 ```
+
+`python --version` must say **3.12.x**. The second line uses the full path to Python 3.12
+on purpose: if you also have another Python (e.g. 3.14), a plain `python` may start that one.
+Use a normal PowerShell window, not "Run as administrator".
 
 > If PowerShell says *"running scripts is disabled"*, run this once, then try again:
 > `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`
