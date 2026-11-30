@@ -192,3 +192,16 @@ def test_phase1_database_is_upgraded(tmp_path):
     d = Database(path)
     assert d.one("SELECT agent_version FROM conversations")["agent_version"] == 1
     assert d.one("SELECT COUNT(*) AS n FROM alerts")["n"] == 0
+
+
+def test_friendly_error_for_no_credit():
+    import anthropic
+    import httpx
+
+    from app.agent.loop import friendly_api_error
+    req = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
+    resp = httpx.Response(400, request=req)
+    err = anthropic.BadRequestError("Your credit balance is too low to access the Anthropic API.",
+                                    response=resp, body=None)
+    msg = friendly_api_error(err)
+    assert "Add funds" in msg and "Billing" in msg

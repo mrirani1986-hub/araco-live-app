@@ -202,6 +202,10 @@ def friendly_api_error(e: Exception) -> str:
     if isinstance(e, anthropic.RateLimitError):
         return "Too many requests to the AI right now. Wait a minute and try again."
     if isinstance(e, anthropic.BadRequestError):
+        if "credit balance" in str(e.message).lower():
+            return ("رصيد حساب Anthropic صفر. أضف رصيداً من console.anthropic.com ← Billing ثم حاول مجدداً.\n"
+                    "Your Anthropic account has no credit. Add funds at console.anthropic.com → Billing, "
+                    "then try again.")
         return f"The AI request was rejected: {e.message}"
     if isinstance(e, anthropic.APIStatusError):
         return f"AI service error ({e.status_code}). Try again shortly."
