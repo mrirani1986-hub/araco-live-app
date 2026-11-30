@@ -56,8 +56,18 @@ TradeMate **cannot place trades** in this version. The code for orders doesn't e
 
 ## 2. Install (one time)
 
-Open **PowerShell** (Start menu → type `PowerShell`) and run these lines one by one.
-Change the first line to wherever you downloaded the project.
+Open **PowerShell** (Start menu → type `PowerShell`, use the normal one, not "as
+administrator"). First download TradeMate into `C:\TradeMate\trademate` with this
+**one line**:
+
+```powershell
+irm https://raw.githubusercontent.com/mrirani1986-hub/araco-live-app/ccr-f3720eb0-bwhk6p/trademate/get-trademate.ps1 | iex
+```
+
+It ends with a green **Done**. Run the same line again later to get updates. It never
+touches your `.env`, `.venv` or `data` folder.
+
+Then run these lines **one at a time** (paste a line, press Enter, wait, then the next):
 
 ```powershell
 cd C:\TradeMate\trademate\backend
