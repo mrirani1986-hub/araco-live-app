@@ -58,8 +58,9 @@ powershell -ExecutionPolicy Bypass -File .\windows\create-desktop-shortcut.ps1
 ```
 
 This puts **Start ARACO Spare Parts** and **Stop ARACO Spare Parts** on the desktop. *Start* launches Docker Desktop if
-needed, starts (and after a `git pull`, rebuilds) the app, waits until it answers and opens it in the browser. *Stop*
-stops it; all data is kept.
+needed, starts the app, waits until it answers and opens it in the browser. It rebuilds the app only after a `git pull`
+brought new code (it remembers the last built version in `.last-build`), so a normal start takes about a minute; if a
+rebuild fails, the version already installed is started. *Stop* stops it; all data is kept.
 
 **Railway:** see [docs/05-deploy-railway.md](docs/05-deploy-railway.md).
 

@@ -33,10 +33,36 @@ if (-not (EngineUp)) {
     }
 }
 
-# 2. Start the app (the first time this builds it, which takes several minutes)
-Write-Host 'Starting ARACO Spare Parts (the first time this takes 5-15 minutes)...'
-docker compose up -d --build   # rebuilds only what changed (e.g. after git pull)
-if ($LASTEXITCODE -ne 0) { Fail 'Could not start the app. Send a screenshot of this window to the developer.' }
+# 2. Start the app. Building sends all catalogue files (~800 MB) to Docker and takes many minutes, so it is done only
+#    when the code changed since the last successful build (after "git pull"), or when no app container exists yet.
+$marker = Join-Path $appDir '.last-build'
+$version = $null
+if (Get-Command git -ErrorAction SilentlyContinue) {
+    $version = (git -C $appDir rev-parse HEAD 2>$null | Select-Object -First 1)
+}
+$built = if (Test-Path $marker) { (Get-Content $marker -Raw).Trim() } else { '' }
+$haveApp = [bool](docker compose ps -a -q app 2>$null)
+$needBuild = (-not $haveApp) -or (-not $version) -or ($version -ne $built)
+
+if ($needBuild) {
+    Write-Host 'Updating ARACO Spare Parts (only after an update; this takes 5-20 minutes)...'
+    docker compose up -d --build
+    if ($LASTEXITCODE -eq 0) {
+        if ($version) { Set-Content -Path $marker -Value $version -Encoding ascii }
+    } elseif ($haveApp) {
+        Write-Host ''
+        Write-Host 'The update could not be built (see above). Starting the version already installed instead.' -ForegroundColor Yellow
+        Write-Host 'To try the update again: restart Docker Desktop, then use the shortcut again.' -ForegroundColor Yellow
+        docker compose up -d --no-build
+        if ($LASTEXITCODE -ne 0) { Fail 'Could not start the app. Send a screenshot of this window to the developer.' }
+    } else {
+        Fail 'Could not build the app. Restart Docker Desktop and try again; if it fails again, send a screenshot of this window to the developer.'
+    }
+} else {
+    Write-Host 'Starting ARACO Spare Parts...'
+    docker compose up -d --no-build
+    if ($LASTEXITCODE -ne 0) { Fail 'Could not start the app. Send a screenshot of this window to the developer.' }
+}
 
 # 3. Wait until it answers, then open the browser
 $port = 4100

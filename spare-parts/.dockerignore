@@ -7,3 +7,4 @@ storage-e2e
 docs/screenshots
 apps/api/.env
 .git
+.last-build
