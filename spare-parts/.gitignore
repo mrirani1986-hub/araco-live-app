@@ -10,3 +10,4 @@ playwright-report/
 storage-test/
 storage-e2e/
 __pycache__/
+.last-build
