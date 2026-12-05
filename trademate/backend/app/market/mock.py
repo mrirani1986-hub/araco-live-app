@@ -105,7 +105,10 @@ class MockProvider(MarketDataProvider):
     def get_candles(self, symbol: str, timeframe: str, count: int) -> pd.DataFrame:
         s = self.resolve_symbol(symbol)
         tf = normalize_timeframe(timeframe)
-        count = max(10, min(int(count), 2000))
+        want = max(10, min(int(count), 2000))
+        # Always build the same 2000-candle history and return its tail, so asking for
+        # 100 or 300 candles gives the SAME recent candles (no contradictions).
+        count = 2000
         spec = self.symbol_spec(s)
         minutes = TIMEFRAMES[tf]
         now = self._now()
@@ -134,4 +137,4 @@ class MockProvider(MarketDataProvider):
             "open": np.round(opens, d), "high": np.round(highs, d),
             "low": np.round(lows, d), "close": np.round(closes, d),
             "volume": rng.integers(100, 5000, size=count),
-        })
+        }).tail(want).reset_index(drop=True)

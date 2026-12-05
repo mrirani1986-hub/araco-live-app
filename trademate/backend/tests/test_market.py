@@ -86,3 +86,10 @@ def test_mt5_adapter_with_suffix():
 def test_mt5_adapter_searches_when_suffix_unknown():
     p = MT5Provider(module=fake_mt5())  # no suffix configured -> falls back to search
     assert p.resolve_symbol("XAUUSD") == "XAUUSD.m"
+
+
+def test_different_counts_give_the_same_recent_candles(provider):
+    """Regression: 100 and 300 candles used to be two different fake histories."""
+    a = provider.get_candles("XAUUSD", "H1", 100)
+    b = provider.get_candles("XAUUSD", "H1", 300).tail(100).reset_index(drop=True)
+    assert a.equals(b)
