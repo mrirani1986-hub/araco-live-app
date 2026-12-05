@@ -135,6 +135,13 @@ python -m app.cli check     # checks the AI key and market data
 python run.py               # starts TradeMate
 ```
 
+**Shortcuts (double-click, no typing):** in `C:\TradeMate\trademate\` you'll find
+- `start-trademate.bat`: starts TradeMate
+- `check-trademate.bat`: tests the AI key, login and MT5 connection
+- `update-trademate.bat`: downloads the latest version (close TradeMate first)
+
+Tip: right-click `start-trademate.bat` → *Send to* → *Desktop (create shortcut)*.
+
 Open http://localhost:8000 in the PC's browser and log in. Leave the PowerShell window
 open: closing it stops TradeMate. Press `Ctrl+C` in it to stop.
 
@@ -236,15 +243,8 @@ TradeMate can send the alert to Telegram instead.
 
 ## 11. Start TradeMate automatically when the PC starts (optional)
 
-1. Create a file `C:\TradeMate\start-trademate.bat` containing:
-   ```bat
-   @echo off
-   cd /d C:\TradeMate\trademate\backend
-   call .venv\Scripts\activate.bat
-   python run.py
-   ```
-2. Press `Win+R`, type `shell:startup`, press Enter.
-3. Put a **shortcut** to `start-trademate.bat` in that folder.
+1. Press `Win+R`, type `shell:startup`, press Enter.
+2. Put a **shortcut** to `C:\TradeMate\trademate\start-trademate.bat` in that folder.
 4. Also add MetaTrader 5 to the same folder, and in Windows *Power settings* set
    **Sleep: Never** while plugged in.
 
