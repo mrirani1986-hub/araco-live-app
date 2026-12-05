@@ -17,7 +17,9 @@ Note: candle times from MT5 are in your broker's SERVER time zone.
 from __future__ import annotations
 
 import threading
+import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pandas as pd
 
@@ -38,7 +40,9 @@ class MT5Provider(MarketDataProvider):
     name = "mt5"
 
     def __init__(self, login: str = "", password: str = "", server: str = "",
-                 path: str = "", symbol_suffix: str = "", module=None):
+                 path: str = "", symbol_suffix: str = "", module=None,
+                 server_offset_hours: float | None = None, state_dir: Path | None = None,
+                 clock=time.time):
         # `module` lets tests pass a fake MetaTrader5 module.
         self.mt5 = module or mt5
         if self.mt5 is None:
@@ -49,6 +53,50 @@ class MT5Provider(MarketDataProvider):
         self.path, self.suffix = path, symbol_suffix
         self._lock = threading.Lock()  # the MT5 library is not thread-safe
         self._symbol_cache: dict[str, str] = {}
+        # Broker server clock vs UTC, needed to tell a live quote from Friday's last one.
+        # MT5 stamps ticks in SERVER time. We learn the offset only from a tick that MOVES
+        # while we watch (proof the market is live), round it to 30 min, and remember it.
+        self._clock = clock
+        self._offset_file = (state_dir / "mt5_server_offset.txt") if state_dir else None
+        self._last_tick: dict[str, int] = {}
+        self.server_offset: int | None = None
+        if server_offset_hours is not None:
+            self.server_offset = int(round(server_offset_hours * 3600))
+        elif self._offset_file and self._offset_file.exists():
+            try:
+                self.server_offset = int(self._offset_file.read_text().strip())
+            except ValueError:
+                pass
+
+    STALE_SECONDS = 600  # a quote older than 10 minutes = market closed (or symbol halted)
+
+    def _quote_is_live(self, symbol: str, tick_time: int) -> bool | None:
+        """True live / False stale / None unknown (offset not learned yet)."""
+        now = self._clock()
+        prev = self._last_tick.get(symbol)
+        self._last_tick[symbol] = tick_time
+        if prev is not None and tick_time > prev:            # the price moved: market is live
+            offset = int(round((tick_time - now) / 1800) * 1800)
+            if abs(offset) <= 14 * 3600 and offset != self.server_offset:
+                self.server_offset = offset
+                if self._offset_file:
+                    try:
+                        self._offset_file.write_text(str(offset))
+                    except OSError:
+                        pass
+        if self.server_offset is None:
+            return None
+        return (now + self.server_offset) - tick_time <= self.STALE_SECONDS
+
+    def trading_permissions(self) -> dict:
+        """MT5's own switches: the 'Algo Trading' toolbar button and the account's trade right."""
+        with self._lock:
+            self._connect()
+            term = self.mt5.terminal_info()
+            acc = self.mt5.account_info()
+        return {"algo_trading": bool(getattr(term, "trade_allowed", False)),
+                "account_trade_allowed": bool(getattr(acc, "trade_allowed", True)),
+                "expert_allowed": bool(getattr(acc, "trade_expert", True))}
 
     # --- connection ---------------------------------------------------------
     def _connect(self) -> None:
@@ -127,12 +175,17 @@ class MT5Provider(MarketDataProvider):
         if info is None:
             raise MarketDataError(f"No contract details for {s} (symbol disabled?).")
         if tick is not None and tick.bid > 0 and tick.ask > 0:
-            return {
+            live = self._quote_is_live(s, int(tick.time))
+            out = {
                 "symbol": s, "bid": tick.bid, "ask": tick.ask,
                 "spread": round(tick.ask - tick.bid, info.digits),
                 "time": _fmt_time(tick.time) + " (server)",
-                "market_open": True,
+                "market_open": live is not False,
             }
+            if live is False:
+                out["note"] = ("Last quote is old - market is closed. These are the LAST prices, "
+                               "not live ones.")
+            return out
         # No live quote (weekend, holiday, or symbol just added to Market Watch):
         # use the last closed price from candles - and say so clearly. Never return 0.
         with self._lock:

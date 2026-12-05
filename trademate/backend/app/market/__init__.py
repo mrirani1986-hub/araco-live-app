@@ -10,7 +10,8 @@ def make_provider(settings: Settings) -> MarketDataProvider:
     if settings.market_provider == "mt5":
         from .mt5 import MT5Provider
         return MT5Provider(settings.mt5_login, settings.mt5_password, settings.mt5_server,
-                           settings.mt5_path, settings.mt5_symbol_suffix)
+                           settings.mt5_path, settings.mt5_symbol_suffix,
+                           server_offset_hours=settings.mt5_server_utc_offset, state_dir=settings.data_dir)
     if settings.market_provider == "mock":
         return MockProvider()
     if settings.market_provider == "mock-account":  # demo of the Account tab without MT5

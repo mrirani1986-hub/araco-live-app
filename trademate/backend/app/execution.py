@@ -115,7 +115,20 @@ def evaluate(db: Database, provider, trader, settings, symbol: str, direction: s
                          f"{spec.symbol} {'is' if _symbol_allowed(spec.symbol, allowed) else 'is NOT'} in your "
                          f"allowed list ({', '.join(allowed)})"))
     market_open = price.get("market_open", True) and price["bid"] > 0
-    checks.append(_check("market_open", market_open, "Market open" if market_open else "Market closed"))
+    checks.append(_check("market_open", market_open, "Market open" if market_open else
+                         "Market closed (no live price)"))
+    perms = getattr(provider, "trading_permissions", None)
+    if perms:  # MT5's own switches - checked before you're asked to confirm
+        try:
+            pm = perms()
+            checks.append(_check("mt5_algo_trading", pm["algo_trading"],
+                                 "MT5 'Algo Trading' is ON" if pm["algo_trading"] else
+                                 "MT5 'Algo Trading' button is OFF - click it in the MT5 toolbar (it turns green)"))
+            checks.append(_check("mt5_account_trading", pm["account_trade_allowed"] and pm["expert_allowed"],
+                                 "Account allows trading" if pm["account_trade_allowed"] and pm["expert_allowed"]
+                                 else "This MT5 account does not allow (automated) trading - ask the broker"))
+        except MarketDataError as e:
+            checks.append(_check("mt5_algo_trading", False, str(e)))
 
     entry = price["ask"] if direction == "buy" else price["bid"]
     out["price"] = entry

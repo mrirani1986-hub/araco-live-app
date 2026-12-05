@@ -342,6 +342,13 @@ broker's server time.
 - Open positions < your max (5). Today's loss hasn't hit your daily limit (3%).
 - Market open, and a volume your broker accepts.
 
+### One-time MT5 setting: "Algo Trading"
+MT5 has its own master switch for orders sent by programs. In the MT5 toolbar, click
+**Algo Trading** so its icon turns **green**. Also check **Tools → Options → Expert Advisors →
+"Allow algorithmic trading"**. If it's off, TradeMate's ticket shows *"MT5 'Algo Trading'
+button is OFF"* and nothing is sent. (Switching it on does not trade by itself. TradeMate
+still needs your Confirm for every order.)
+
 ### Demo first, real only on purpose
 - With a **demo** account, it works as soon as you switch trading on.
 - A **real** account is **blocked** unless `ALLOW_REAL_TRADING=true` is set in `backend\.env`
@@ -436,6 +443,8 @@ Stop TradeMate and copy the whole `data` folder somewhere safe (USB or cloud) ev
 | *Add to Home screen* missing | Use the `https://` address (not `http://`) in Chrome. |
 | Asked for PIN often | Change `PIN_LOCK_MINUTES` in `.env` (default 5). |
 | Forgot password / PIN | On the PC: `python -m app.cli set-password` |
+| Order fails: *AutoTrading disabled by client (10027)* | Click **Algo Trading** in the MT5 toolbar so it turns green (see section 13). |
+| Ticket says *Market closed* on a weekday | Check MT5 shows moving prices. If your broker's server time is unusual, set `MT5_SERVER_UTC_OFFSET` in `.env`. |
 | *Enable notifications* is greyed out | Notifications are blocked: Chrome → ⋮ → Settings → Site settings → Notifications → allow your `ts.net` address. |
 | Test notification says *not delivered* | Enable notifications first, or connect Telegram. Check that the PC has internet. |
 | Alert shows an error | Usually MT5 is closed or the symbol name is wrong. It retries automatically every check. |

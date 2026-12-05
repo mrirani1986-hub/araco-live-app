@@ -57,6 +57,7 @@ class Settings:
     mt5_server: str = ""
     mt5_path: str = ""                # path to terminal64.exe (optional)
     mt5_symbol_suffix: str = ""       # e.g. "." or ".m" if your broker adds one
+    mt5_server_utc_offset: float | None = None  # broker server time - UTC, hours (auto if None)
     host: str = "127.0.0.1"           # keep 127.0.0.1 - the HTTPS tunnel connects locally
     port: int = 8000
     session_days: int = 30
@@ -106,6 +107,7 @@ def load_settings(env_path: Path | None = None, data_dir: Path | None = None) ->
         mt5_server=get("MT5_SERVER"),
         mt5_path=get("MT5_PATH"),
         mt5_symbol_suffix=get("MT5_SYMBOL_SUFFIX"),
+        mt5_server_utc_offset=float(get("MT5_SERVER_UTC_OFFSET")) if get("MT5_SERVER_UTC_OFFSET") else None,
         host=get("HOST", "127.0.0.1"),
         port=int(get("PORT", "8000")),
         session_days=int(get("SESSION_DAYS", "30")),

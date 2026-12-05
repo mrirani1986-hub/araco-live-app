@@ -296,3 +296,33 @@ def test_ticket_can_only_be_sent_once_even_with_concurrent_confirms(on, acct, se
     [th.start() for th in threads]
     [th.join() for th in threads]
     assert len(sent) == 1 and results.count("executed") == 1
+
+
+# --- market-closed detection & MT5's own switches (found in the first live test) ---------------
+def test_mt5_detects_stale_weekend_quote(tmp_path):
+    m, _ = mt5_trading()
+    clock = {"t": 1_764_000_000 - 2 * 3600}               # real UTC; the server clock runs 2h ahead
+    ticks = {"t": 1_764_000_000}                          # server-time tick stamp
+    m.symbol_info_tick = lambda s: SimpleNamespace(bid=2660.10, ask=2660.40, time=ticks["t"])
+    p = MT5Provider(symbol_suffix=".m", module=m, state_dir=tmp_path, clock=lambda: clock["t"])
+    assert p.get_price("XAUUSD")["market_open"] is True          # offset unknown: let the broker decide
+    clock["t"] += 5
+    ticks["t"] += 5                                               # price moved -> live -> learn offset
+    assert p.get_price("XAUUSD")["market_open"] is True and p.server_offset == 2 * 3600
+    assert (tmp_path / "mt5_server_offset.txt").read_text() == "7200"
+    clock["t"] += 36 * 3600                                       # weekend: quote frozen
+    q = p.get_price("XAUUSD")
+    assert q["market_open"] is False and "closed" in q["note"]
+    p2 = MT5Provider(symbol_suffix=".m", module=m, state_dir=tmp_path, clock=lambda: clock["t"])
+    assert p2.get_price("XAUUSD")["market_open"] is False         # offset remembered after restart
+    p3 = MT5Provider(symbol_suffix=".m", module=m, server_offset_hours=2, clock=lambda: clock["t"])
+    assert p3.get_price("XAUUSD")["market_open"] is False         # or set in .env
+
+
+def test_algo_trading_switch_checked_before_confirm(on, acct, settings):
+    acct.trading_permissions = lambda: {"algo_trading": False, "account_trade_allowed": True, "expert_allowed": True}
+    t = propose(on, acct, settings, stop_loss=gold_price(acct)["ask"] - 10)
+    assert t["status"] == "rejected" and failed(t) == ["mt5_algo_trading"]
+    assert "Algo Trading" in [c["detail"] for c in t["checks"] if not c["ok"]][0]
+    acct.trading_permissions = lambda: {"algo_trading": True, "account_trade_allowed": True, "expert_allowed": True}
+    assert propose(on, acct, settings, stop_loss=gold_price(acct)["ask"] - 10)["status"] == "proposed"
