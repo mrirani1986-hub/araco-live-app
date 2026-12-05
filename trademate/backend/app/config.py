@@ -65,6 +65,8 @@ class Settings:
     telegram_bot_token: str = ""
     vapid_contact: str = "mailto:trademate@example.com"  # shown to push services, not to people
     alert_check_seconds: int = 30
+    allow_real_trading: bool = False   # Phase 5: orders on a REAL account need this in .env
+    order_ticket_seconds: int = 120    # how long a proposed order can be confirmed
     extra: dict[str, str] = field(default_factory=dict)
 
     @property
@@ -112,4 +114,6 @@ def load_settings(env_path: Path | None = None, data_dir: Path | None = None) ->
         telegram_bot_token=secret("TELEGRAM_BOT_TOKEN"),
         vapid_contact=get("VAPID_CONTACT", "mailto:trademate@example.com"),
         alert_check_seconds=max(10, int(get("ALERT_CHECK_SECONDS", "30"))),
+        allow_real_trading=_bool(get("ALLOW_REAL_TRADING"), False),
+        order_ticket_seconds=max(30, int(get("ORDER_TICKET_SECONDS", "120"))),
     )

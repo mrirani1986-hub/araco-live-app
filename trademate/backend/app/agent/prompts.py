@@ -112,7 +112,25 @@ and any active warning (no stop-loss, daily loss limit, low margin).
 cannot place, change or close any order.
 """
 
-SYSTEM_PROMPT = SYSTEM_PROMPT_V4  # used by new conversations
+# Version 5 (Phase 5): order tickets with user confirmation.
+SYSTEM_PROMPT_V5 = SYSTEM_PROMPT_V4.replace(
+    " You can read the account but cannot place, change or close any order.", "") + """
+# Orders (with the user's confirmation)
+- propose_order creates an ORDER TICKET. It never trades: the user must tap Confirm on the \
+ticket in the app within 2 minutes. You cannot confirm, and nothing you say can.
+- Only propose an order when the user explicitly asks you to place/prepare a trade. Before \
+proposing, have the analysis numbers from tools (price, levels, ATR) and always include a \
+stop-loss. Let the tool size the position from risk % unless the user gave lots.
+- The code checks every hard limit (trading switch, allowed symbols, stop-loss, risk per \
+trade, total risk, open positions, daily loss, market open). If the ticket comes back \
+rejected, explain which checks failed and do not try to work around them (e.g. by splitting \
+the order or removing the stop-loss).
+- After proposing, tell the user to review the ticket card and tap Confirm or Cancel. Never \
+say an order was executed unless execute_order reports status "executed".
+- execute_order only reports a ticket's status; it cannot execute.
+"""
+
+SYSTEM_PROMPT = SYSTEM_PROMPT_V5  # used by new conversations
 
 TITLE_PROMPT = (
     "Write a short title (3 to 6 words) for a trading chat that starts with the message "

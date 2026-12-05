@@ -144,6 +144,31 @@ CREATE TABLE IF NOT EXISTS weekly_reviews (
     auto INTEGER NOT NULL DEFAULT 0
 );
 
+-- Phase 5: order tickets. Status: proposed -> (confirmed by the user) -> sending ->
+-- executed | failed ; or rejected (a limit failed) | cancelled | expired.
+CREATE TABLE IF NOT EXISTS order_tickets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    created_by TEXT NOT NULL,                    -- user | agent
+    conversation_id INTEGER,
+    symbol TEXT NOT NULL,
+    direction TEXT NOT NULL,
+    volume REAL,
+    price_ref REAL,                              -- market price when proposed
+    sl REAL,
+    tp REAL,
+    risk_money REAL,
+    risk_percent REAL,
+    rr REAL,
+    reason TEXT NOT NULL DEFAULT '',
+    account_type TEXT,
+    status TEXT NOT NULL,
+    checks_json TEXT,
+    expires_at TEXT NOT NULL,                    -- UTC
+    executed_at TEXT,
+    result_json TEXT
+);
+
 CREATE TABLE IF NOT EXISTS push_subscriptions (
     endpoint TEXT PRIMARY KEY,
     keys_json TEXT NOT NULL,

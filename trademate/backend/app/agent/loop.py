@@ -168,7 +168,10 @@ class Agent:
                     output, is_error = json.dumps({"error": f"Tool {tu.name} is not available"}), True
                 results.append({"type": "tool_result", "tool_use_id": tu.id,
                                 "content": output, "is_error": is_error})
-                result.tools.append({"name": tu.name, "input": dict(tu.input), "ok": not is_error})
+                entry = {"name": tu.name, "input": dict(tu.input), "ok": not is_error}
+                if tu.name == "propose_order" and not is_error:
+                    entry["ticket_id"] = json.loads(output).get("id")  # chat shows the ticket card
+                result.tools.append(entry)
             turn.append({"role": "user", "content": results})
 
         if not result.text:

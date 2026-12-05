@@ -6,6 +6,8 @@ Phase 1 tools: get_price, get_candles, compute_indicators, calc_position_size.
 Phase 2 adds:  create_alert, list_alerts.
 Phase 3 adds:  journal_add, journal_stats.
 Phase 4 adds:  get_account, get_positions (read-only).
+Phase 5 adds:  propose_order (creates a ticket - only the USER can confirm it in the app),
+               execute_order (reports a ticket's status; it cannot execute).
 Later phases add journal, account/positions and order tools.
 
 The tool list (and system prompt) must stay the same for the whole life of a
@@ -19,7 +21,8 @@ import json
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from .. import alerts, audit, indicators, journal, risk, risk_monitor
+from .. import alerts, audit, execution, indicators, journal, risk, risk_monitor
+from ..market.trader import make_trader
 from ..config import Settings
 from ..db import Database
 from ..market import MarketDataError, MarketDataProvider, TIMEFRAMES, normalize_timeframe
@@ -167,20 +170,47 @@ ACCOUNT_TOOLS: list[dict] = [
     },
 ]
 
+ORDER_TOOLS: list[dict] = [
+    {
+        "name": "propose_order",
+        "description": "Create a MARKET order ticket for the user to review. It does NOT trade: the user "
+                       "must tap Confirm in the app. All hard limits are checked in code; the result says "
+                       "'proposed' or 'rejected' with the failed checks. stop_loss is required. Give volume "
+                       "OR risk_percent (default: the user's default risk). Only when the user asked to trade.",
+        "input_schema": _schema({
+            "symbol": _SYMBOL,
+            "direction": {"type": "string", "enum": ["buy", "sell"]},
+            "stop_loss": {"type": "number"},
+            "take_profit": {"type": "number"},
+            "volume": {"type": "number", "description": "Lots, only if the user specified them."},
+            "risk_percent": {"type": "number", "description": "% of balance to risk (capped by the limit)."},
+            "reason": {"type": "string", "description": "One line: the setup / why."},
+        }, ["symbol", "direction", "stop_loss"]),
+    },
+    {
+        "name": "execute_order",
+        "description": "Report the status of an order ticket (proposed / executed / rejected / cancelled / "
+                       "expired / failed). It CANNOT execute: only the user's tap on Confirm in the app does.",
+        "input_schema": _schema({"ticket_id": {"type": "integer"}}, ["ticket_id"]),
+    },
+]
+
 # Strict mode: Claude's tool inputs always match these schemas exactly.
-for _t in TOOL_DEFINITIONS + ALERT_TOOLS + JOURNAL_TOOLS + ACCOUNT_TOOLS:
+for _t in TOOL_DEFINITIONS + ALERT_TOOLS + JOURNAL_TOOLS + ACCOUNT_TOOLS + ORDER_TOOLS:
     _t["strict"] = True
 
 # Each version = (tools, system prompt). Never edit an existing version.
-from .prompts import SYSTEM_PROMPT_V1, SYSTEM_PROMPT_V2, SYSTEM_PROMPT_V3, SYSTEM_PROMPT_V4  # noqa: E402
+from .prompts import (SYSTEM_PROMPT_V1, SYSTEM_PROMPT_V2, SYSTEM_PROMPT_V3,  # noqa: E402
+                      SYSTEM_PROMPT_V4, SYSTEM_PROMPT_V5)
 
 AGENT_VERSIONS: dict[int, tuple[list[dict], str]] = {
     1: (TOOL_DEFINITIONS, SYSTEM_PROMPT_V1),
     2: (TOOL_DEFINITIONS + ALERT_TOOLS, SYSTEM_PROMPT_V2),
     3: (TOOL_DEFINITIONS + ALERT_TOOLS + JOURNAL_TOOLS, SYSTEM_PROMPT_V3),
     4: (TOOL_DEFINITIONS + ALERT_TOOLS + JOURNAL_TOOLS + ACCOUNT_TOOLS, SYSTEM_PROMPT_V4),
+    5: (TOOL_DEFINITIONS + ALERT_TOOLS + JOURNAL_TOOLS + ACCOUNT_TOOLS + ORDER_TOOLS, SYSTEM_PROMPT_V5),
 }
-CURRENT_AGENT_VERSION = 4
+CURRENT_AGENT_VERSION = 5
 
 
 # --- risk defaults (editable in Settings) ------------------------------------------
@@ -301,6 +331,34 @@ def t_get_positions(ctx: ToolContext, inp: dict) -> dict:
             "source": snap["source"]}
 
 
+def _ticket_view(t: dict) -> dict:
+    keep = ("id", "status", "symbol", "direction", "volume", "price_ref", "sl", "tp", "risk_money",
+            "risk_percent", "rr", "account_type", "expires_at", "result")
+    out = {k: t.get(k) for k in keep}
+    out["failed_checks"] = [c["detail"] for c in t["checks"] if not c["ok"]]
+    return out
+
+
+def t_propose_order(ctx: ToolContext, inp: dict) -> dict:
+    t = execution.propose(ctx.db, ctx.provider, make_trader(ctx.provider), ctx.settings, inp,
+                          by="agent", conversation_id=ctx.conversation_id)
+    v = _ticket_view(t)
+    v["next_step"] = ("The user must review the ticket card in the app and tap Confirm within "
+                      f"{ctx.settings.order_ticket_seconds} seconds." if t["status"] == "proposed"
+                      else "Rejected by the hard limits - explain the failed checks to the user.")
+    return v
+
+
+def t_execute_order(ctx: ToolContext, inp: dict) -> dict:
+    t = execution.get(ctx.db, int(inp["ticket_id"]))
+    if not t:
+        raise ToolInputError("Ticket not found")
+    v = _ticket_view(t)
+    if t["status"] == "proposed":
+        v["note"] = "Waiting for the user to tap Confirm in the app. You cannot execute it."
+    return v
+
+
 TOOL_FUNCTIONS: dict[str, Callable[[ToolContext, dict], dict]] = {
     "get_price": t_get_price,
     "get_candles": t_get_candles,
@@ -312,6 +370,8 @@ TOOL_FUNCTIONS: dict[str, Callable[[ToolContext, dict], dict]] = {
     "journal_stats": t_journal_stats,
     "get_account": t_get_account,
     "get_positions": t_get_positions,
+    "propose_order": t_propose_order,
+    "execute_order": t_execute_order,
 }
 
 
@@ -325,7 +385,7 @@ def run_tool(ctx: ToolContext, name: str, inp: dict[str, Any]) -> tuple[str, boo
             raise ToolInputError("'symbol' is empty")
         output = fn(ctx, inp)
         ok = True
-    except (MarketDataError, ToolInputError, risk.RiskError, alerts.AlertError, journal.JournalError, ValueError, KeyError) as e:
+    except (MarketDataError, ToolInputError, risk.RiskError, alerts.AlertError, journal.JournalError, execution.ExecutionError, ValueError, KeyError) as e:
         output, ok = {"error": str(e)}, False
     except Exception as e:  # unexpected: report it to the model instead of crashing the chat
         output, ok = {"error": f"Internal error in {name}: {type(e).__name__}: {e}"}, False

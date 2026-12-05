@@ -14,7 +14,7 @@ Your API keys and broker details stay on the PC. The phone only ever sees the ap
 
 ---
 
-## What's in this version (Phases 1 to 4)
+## What's in this version (all 5 phases)
 
 | Feature | Status |
 |---|---|
@@ -35,9 +35,11 @@ Your API keys and broker details stay on the PC. The phone only ever sees the ap
 | MT5 account: balance, equity, margin, open positions with live P&L (read-only) | ✅ Phase 4 |
 | Risk warnings (no stop-loss, limits, daily loss, low margin) + notifications | ✅ Phase 4 |
 | Closed MT5 trades imported into the journal automatically | ✅ Phase 4 |
-| Placing orders (with confirmation, demo first) | Phase 5 |
+| Placing orders: the AI prepares a ticket, **you** confirm, limits enforced in code | ✅ Phase 5 |
+| Kill switch: close everything and stop trading | ✅ Phase 5 |
 
-TradeMate **cannot place trades** in this version. The code for orders doesn't exist yet.
+Trading is **OFF** until you switch it on (with your PIN), works on a **demo account** only
+unless you change a setting on the PC, and **nothing is ever sent without your tap on Confirm**.
 
 ---
 
@@ -317,7 +319,47 @@ broker's server time.
 
 **Lot calculator:** now uses your **real MT5 balance** automatically.
 
-## 13. Start TradeMate automatically when the PC starts (optional)
+## 13. Placing trades with confirmation (Phase 5)
+
+**Read this whole section before switching trading on.**
+
+### How an order happens
+1. **A ticket is prepared.** Either you fill in **Account → Trading → New order**, or you ask
+   the AI in chat ("اشترِ ذهب بمخاطرة 1% ووقف تحت الدعم"). The AI can only *propose*.
+2. **The code checks every limit.** If anything fails, the ticket is marked **Rejected**
+   with the reasons, and it can never be sent.
+3. **You review and tap ✅ Confirm & send** within 2 minutes (otherwise it expires).
+   Just before sending, all checks run **again with fresh prices**.
+4. The order goes to MT5 as a **market order with your stop-loss** (comment "TradeMate",
+   magic number 260505). You get a notification with the fill price.
+
+### The hard limits (the AI cannot change them)
+- Trading switch ON. Turning it on needs your **PIN**.
+- Symbol is in your **allowed list** (default XAUUSD, EURUSD, GBPUSD, USDJPY).
+- **A stop-loss is required**, on the correct side of the price.
+- Risk per trade ≤ your max (default 2%). Lots are sized from risk % if you leave them empty.
+- Total open risk ≤ your max (5%). No new orders while any position has **no stop-loss**.
+- Open positions < your max (5). Today's loss hasn't hit your daily limit (3%).
+- Market open, and a volume your broker accepts.
+
+### Demo first, real only on purpose
+- With a **demo** account, it works as soon as you switch trading on.
+- A **real** account is **blocked** unless `ALLOW_REAL_TRADING=true` is set in `backend\.env`
+  (on the PC, not in the app). Even then, **every** confirmation asks for your PIN. Only
+  consider it after weeks of testing on demo.
+
+### 🛑 Kill switch
+The big red button on the Account tab **closes every open position at market** (including
+ones you opened in MT5 yourself), cancels waiting tickets and turns trading OFF. Use it
+when something looks wrong. You can still close trades in MT5 directly, as always.
+
+### Good to know
+- Everything (proposals, rejections, confirmations, fills, kill switch) is in **Settings → Audit log**.
+- Executed trades appear in the journal automatically once you close them (Phase 4 import).
+- If the PC, MT5 or internet is down, nothing can be sent. Your stop-losses live at the
+  broker, so they still work.
+
+## 14. Start TradeMate automatically when the PC starts (optional)
 
 1. Press `Win+R`, type `shell:startup`, press Enter.
 2. Put a **shortcut** to `C:\TradeMate\trademate\start-trademate.bat` in that folder.
@@ -326,7 +368,7 @@ broker's server time.
 
 ---
 
-## 14. How much does the AI cost?
+## 15. How much does the AI cost?
 
 Every answer shows its cost, and **Settings → AI cost** shows today, this month and all time.
 Rough guide:
@@ -353,7 +395,7 @@ re-runs it on a recommended backup model. This is the "fallback" setting in
 
 ---
 
-## 15. Security checklist ✅
+## 16. Security checklist ✅
 
 - [ ] `.env` secrets encrypted (`python -m app.cli encrypt-env`) and `master.key` backed up on a USB stick.
 - [ ] `HOST=127.0.0.1` in `.env`. That way only Tailscale's HTTPS can reach the app.
@@ -364,12 +406,12 @@ re-runs it on a recommended backup model. This is the "fallback" setting in
   - **Turn on IP whitelisting** for your PC's public IP only.
   - Give only the permissions needed (read-only for Phase 4).
 - [ ] Windows is updated and has a password; the PC is not shared.
-- [ ] In MT5, keep using your **demo** account until Phase 5 has been tested. The Account tab shows a red **REAL** badge if MT5 is logged into a live account.
+- [ ] Keep `ALLOW_REAL_TRADING=false` and use your **demo** account until you've tested trading for weeks. The Account tab shows a red **REAL** badge if MT5 is logged into a live account.
 - [ ] Settings → *Audit log* lists every tool the AI used. Check it now and then.
 
 ---
 
-## 16. Backups
+## 17. Backups
 
 Everything lives in `backend\data\`:
 - `trademate.db`: chats, settings, costs, audit log
@@ -381,7 +423,7 @@ Stop TradeMate and copy the whole `data` folder somewhere safe (USB or cloud) ev
 
 ---
 
-## 17. Problems?
+## 18. Problems?
 
 | Problem | Fix |
 |---|---|
@@ -422,11 +464,13 @@ trademate/
 │   │   ├── journal.py         trade journal: R, P&L and statistics (Phase 3)
 │   │   ├── review.py          weekly AI review + Sunday scheduler
 │   │   ├── risk_monitor.py    account snapshot, risk warnings, background watcher (Phase 4)
+│   │   ├── execution.py       order tickets, hard limits, confirmation, kill switch (Phase 5)
 │   │   ├── notifier.py        sends notifications: Web Push, then Telegram
 │   │   ├── webpush.py         Web Push encryption (RFC 8291) + VAPID signing
 │   │   ├── telegram.py        Telegram bot messages
 │   │   ├── cli.py             set-password, encrypt-env, check
-│   │   ├── market/            data sources: mock.py (fake), mt5.py (MetaTrader 5)
+│   │   ├── market/            data sources: mock.py (fake), mt5.py (MetaTrader 5, read-only),
+│   │   │                      trader.py (the ONLY file that sends orders)
 │   │   └── agent/             prompts.py (rules), tools.py (what the AI can call), loop.py
 │   └── tests/                 pytest, all with mock data and a fake AI (free to run)
 └── frontend/                  the phone app (PWA): HTML/CSS/JS, no build step

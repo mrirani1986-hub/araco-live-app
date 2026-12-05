@@ -20,13 +20,14 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from . import alerts, audit, auth, costs, journal, review, risk_monitor, telegram
+from . import alerts, audit, auth, costs, execution, journal, review, risk_monitor, telegram
 from .agent.loop import Agent, AgentError, friendly_api_error, user_content
 from .agent.tools import (CURRENT_AGENT_VERSION, ToolContext, risk_settings, t_calc_position_size,
                           t_get_price)
 from .config import Settings, load_settings
 from .db import Database
 from .market import MarketDataError, MarketDataProvider, make_provider
+from .market.trader import make_trader
 from .notifier import Notifier
 from .risk import RiskError
 
@@ -88,6 +89,26 @@ class AlertBody(BaseModel):
     note: str = Field(default="", max_length=300)
 
 
+class OrderBody(BaseModel):
+    symbol: str = Field(max_length=40)
+    direction: str
+    stop_loss: float | None = None
+    take_profit: float | None = None
+    volume: float | None = None
+    risk_percent: float | None = None
+    reason: str = Field(default="", max_length=500)
+
+
+class ConfirmBody(BaseModel):
+    pin: str | None = Field(default=None, max_length=12)
+
+
+class ExecutionBody(BaseModel):
+    enabled: bool | None = None
+    allowed_symbols: list[str] | None = Field(default=None, max_length=50)
+    pin: str | None = Field(default=None, max_length=12)
+
+
 class PushKeys(BaseModel):
     p256dh: str = Field(max_length=200)
     auth: str = Field(max_length=100)
@@ -137,6 +158,7 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
     checker = alerts.AlertChecker(db, provider, notifier, settings.alert_check_seconds)
     scheduler = review.ReviewScheduler(db, client, settings, notifier)
     watcher = risk_monitor.AccountWatcher(db, provider, notifier)
+    trader = make_trader(provider)  # None when there is no trading account
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -365,7 +387,7 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
             "ai_configured": agent is not None,
             "market": provider.status(),
             "usage": costs.summary(db),
-            "execution_enabled": False,  # Phase 5
+            "execution_enabled": execution.enabled(db),
             "weekly_review_enabled": db.get_setting("weekly_review_enabled", True),
             "limits": risk_monitor.limits(db),
             "account_supported": provider.supports_account,
@@ -544,6 +566,61 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
         except (journal.JournalError, MarketDataError) as e:
             raise HTTPException(400, str(e))
         return {"added": n}
+
+    # --- orders (Phase 5) ------------------------------------------------------------------------
+    def pin_ok(pin: str | None) -> bool:
+        u = db.one("SELECT pin_hash FROM user WHERE id = 1")
+        return bool(pin and u and auth.verify_secret(pin, u["pin_hash"]))
+
+    @app.get("/api/execution")
+    async def execution_status(_: str = Depends(require_user)):
+        return await run_in_threadpool(execution.status, db, provider, trader, settings)
+
+    @app.put("/api/execution")
+    def execution_update(body: ExecutionBody, _: str = Depends(require_user)):
+        if body.enabled:  # switching trading ON always needs the PIN
+            if not pin_ok(body.pin):
+                audit.log(db, "execution", "enable_refused", None, "wrong PIN", ok=False)
+                raise HTTPException(403, "Wrong PIN - trading stays OFF.")
+            if trader is None:
+                raise HTTPException(400, "No trading account (needs MARKET_PROVIDER=mt5).")
+            execution.set_enabled(db, True)
+        elif body.enabled is False:
+            execution.set_enabled(db, False)
+        if body.allowed_symbols is not None:
+            execution.set_allowed(db, body.allowed_symbols)
+        return execution.status(db, provider, trader, settings)
+
+    @app.post("/api/orders")
+    async def order_propose(body: OrderBody, _: str = Depends(require_user)):
+        try:
+            return await run_in_threadpool(execution.propose, db, provider, trader, settings,
+                                           body.model_dump(exclude_none=True), "user")
+        except execution.ExecutionError as e:
+            raise HTTPException(400, str(e))
+
+    @app.get("/api/orders/{ticket_id}")
+    def order_get(ticket_id: int, _: str = Depends(require_user)):
+        t = execution.get(db, ticket_id)
+        if not t:
+            raise HTTPException(404, "Ticket not found")
+        return t
+
+    @app.post("/api/orders/{ticket_id}/confirm")
+    async def order_confirm(ticket_id: int, body: ConfirmBody, _: str = Depends(require_user)):
+        try:
+            return await run_in_threadpool(execution.confirm, db, provider, trader, settings, notifier,
+                                           ticket_id, pin_ok(body.pin))
+        except execution.ExecutionError as e:
+            raise HTTPException(400, str(e))
+
+    @app.post("/api/orders/{ticket_id}/cancel")
+    def order_cancel(ticket_id: int, _: str = Depends(require_user)):
+        return execution.cancel(db, ticket_id)
+
+    @app.post("/api/kill-switch")
+    async def kill(_: str = Depends(require_user)):
+        return await run_in_threadpool(execution.kill_switch, db, provider, trader, notifier)
 
     @app.get("/api/usage")
     def usage(_: str = Depends(require_user)):

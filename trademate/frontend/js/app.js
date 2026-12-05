@@ -146,7 +146,7 @@
     if (name === "alerts") { loadAlerts(); alertsTimer = setInterval(loadAlerts, 30000); }
     if (name === "journal") loadJournal();
     clearInterval(acctTimer);
-    if (name === "market") { loadAccount(); acctTimer = setInterval(() => { if (!document.hidden) loadAccount(); }, 5000); }
+    if (name === "market") { loadTrading(); loadAccount(); acctTimer = setInterval(() => { if (!document.hidden) loadAccount(); }, 5000); }
     if (name !== "chat") $("#top-title").textContent = t("tab_" + name);
     else updateTitle();
   }
@@ -211,6 +211,9 @@
       html += `<div class="meta">${toolChips(m.tools)}${m.cost ? `<span>${t("answer_cost")}: ${fmtCost(m.cost)}</span>` : ""}</div>`;
     }
     el.innerHTML = html;
+    (m.tools || []).filter(x => x.ticket_id).forEach(x => {
+      const holder = document.createElement("div"); el.appendChild(holder); loadTicket(x.ticket_id, holder);
+    });
     $("#messages").appendChild(el);
     el.scrollIntoView({ block: "end" });
     return el;
@@ -271,7 +274,7 @@
     try {
       const list = await api("/api/conversations");
       const c = list.find(x => x.id === state.conversationId);
-      if (c && c.title) { currentTitle = c.title; updateTitle(); }
+      if (c && c.title) { currentTitle = c.title; if (!$("#tab-chat").hidden) updateTitle(); }
     } catch (_) { /* not important */ }
   }
 
@@ -563,6 +566,126 @@
   });
 
 
+
+  // ---------- trading with confirmation (Phase 5) ----------
+  const statusLabel = st => t("st_" + st);
+  function renderTicket(tk, holder) {
+    holder.className = "ticket " + tk.status;
+    const failedChecks = (tk.checks || []).filter(c => !c.ok);
+    const dir = tk.direction === "buy" ? t("buy") : t("sell");
+    const res = tk.result || {};
+    holder.innerHTML = `
+      <div class="tk-head"><b>${esc(t("ticket"))} #${tk.id}</b>
+        <span class="badge ${tk.status === "executed" ? "ok" : tk.status === "proposed" ? "warn" : "bad"}">${esc(statusLabel(tk.status))}</span></div>
+      <div class="tk-main"><span class="badge ${tk.direction === "buy" ? "ok" : "bad"}">${dir}</span>
+        <b dir="ltr">${tk.volume ?? "—"} ${esc(tk.symbol)}</b>
+        ${tk.account_type ? `<span class="badge ${tk.account_type === "demo" ? "ok" : "bad"}">${tk.account_type === "demo" ? t("demo") : t("real")}</span>` : ""}</div>
+      <dl class="kv">
+        <dt>${t("price_ref")}</dt><dd dir="ltr">${tk.price_ref ?? "—"}</dd>
+        <dt>${t("stop_loss")}</dt><dd dir="ltr">${tk.sl ?? "—"}</dd>
+        <dt>TP</dt><dd dir="ltr">${tk.tp ?? "—"}</dd>
+        <dt>${t("risk_l")}</dt><dd dir="ltr">${tk.risk_money != null ? money(tk.risk_money) + " (" + tk.risk_percent + "%)" : "—"}</dd>
+        ${tk.rr != null ? `<dt>${t("rr")}</dt><dd dir="ltr">1 : ${tk.rr}</dd>` : ""}
+        ${res.price ? `<dt>${t("fill")}</dt><dd dir="ltr">${res.price}</dd>` : ""}
+      </dl>
+      ${tk.reason ? `<p class="small muted" dir="auto">${esc(tk.reason)}${tk.created_by === "agent" ? " · " + t("by_ai_ticket") : ""}</p>` : ""}
+      ${failedChecks.length ? `<div class="warnings small"><b>${t("checks_failed")}:</b><br>${failedChecks.map(c => "✗ " + esc(c.detail)).join("<br>")}</div>` : ""}
+      ${res.message && tk.status !== "executed" ? `<p class="error small">${esc(res.message)}</p>` : ""}
+      ${tk.status === "proposed" ? `<p class="small muted">${t("expires_in")} <span class="countdown" data-expires="${esc(tk.expires_at)}">…</span></p>
+        <div class="row-btns two"><button type="button" class="btn primary tk-confirm">${t("confirm_btn")}</button>
+        <button type="button" class="btn tk-cancel">${t("cancel_btn")}</button></div>` : ""}`;
+    if (tk.status !== "proposed") return;
+    $(".tk-confirm", holder).addEventListener("click", async () => {
+      const summary = `${dir} ${tk.volume} ${tk.symbol}\nSL ${tk.sl}${tk.tp ? " · TP " + tk.tp : ""}\n${t("risk_l")} ${money(tk.risk_money)} (${tk.risk_percent}%)`;
+      if (!confirm(`${t("confirm_q")}\n\n${summary}`)) return;
+      let pin = null;
+      if (tk.account_type !== "demo") { pin = prompt(t("pin_real")); if (!pin) return; }
+      holder.querySelectorAll("button").forEach(b => { b.disabled = true; });
+      try { renderTicket(await api(`/api/orders/${tk.id}/confirm`, { method: "POST", json: { pin } }), holder); }
+      catch (e) { toast(e.message, 6000); loadTicket(tk.id, holder); }
+      if (!$("#tab-market").hidden) loadAccount();
+    });
+    $(".tk-cancel", holder).addEventListener("click", async () => {
+      renderTicket(await api(`/api/orders/${tk.id}/cancel`, { method: "POST" }), holder);
+    });
+    tickCountdowns();
+  }
+  async function loadTicket(id, holder) {
+    try { renderTicket(await api("/api/orders/" + id), holder); } catch (_) { /* gone */ }
+  }
+  function tickCountdowns() {
+    $$(".countdown").forEach(el => {
+      const left = Math.round((Date.parse(el.dataset.expires.replace(" ", "T") + "Z") - Date.now()) / 1000);
+      if (left > 0) { el.textContent = `${left} ${t("sec")}`; return; }
+      const card = el.closest(".ticket");
+      el.textContent = "0";
+      if (card && !card.dataset.refreshing) {
+        card.dataset.refreshing = "1";
+        const id = card.querySelector(".tk-head b").textContent.split("#")[1];
+        setTimeout(() => loadTicket(id, card), 500);
+      }
+    });
+  }
+  setInterval(tickCountdowns, 1000);
+
+  async function loadTrading() {
+    let st;
+    try { st = await api("/api/execution"); } catch (_) { return; }
+    const card = $("#trade-card");
+    card.hidden = !st.can_trade;
+    if (!st.can_trade) return;
+    $("#exec-badge").innerHTML = `<span class="badge ${st.enabled ? "ok" : "bad"}">${st.enabled ? t("exec_on") : t("exec_off")}</span>`
+      + (st.account_type && st.account_type !== "demo" ? ` <span class="badge bad">${t("real")}</span>` : "");
+    const tog = $("#btn-exec-toggle");
+    tog.textContent = st.enabled ? t("turn_off") : t("turn_on");
+    tog.dataset.on = st.enabled ? "1" : "";
+    $("#order-symbol").innerHTML = st.allowed_symbols.map(x => `<option>${esc(x)}</option>`).join("");
+    if (document.activeElement !== $("#allowed-edit")) $("#allowed-edit").value = st.allowed_symbols.join(", ");
+    const box = $("#tickets"); box.innerHTML = "";
+    st.tickets.slice(0, 5).forEach(tk => { const d = document.createElement("div"); box.appendChild(d); renderTicket(tk, d); });
+  }
+
+  $("#btn-exec-toggle").addEventListener("click", async () => {
+    const on = !!$("#btn-exec-toggle").dataset.on;
+    try {
+      if (on) await api("/api/execution", { method: "PUT", json: { enabled: false } });
+      else {
+        const pin = prompt(t("pin_to_enable"));
+        if (!pin) return;
+        await api("/api/execution", { method: "PUT", json: { enabled: true, pin } });
+      }
+    } catch (e) { toast(e.message, 5000); }
+    loadTrading();
+  });
+
+  $("#btn-kill").addEventListener("click", async () => {
+    if (!confirm(t("kill_confirm"))) return;
+    try {
+      const r = await api("/api/kill-switch", { method: "POST" });
+      toast(`🛑 ${t("kill_done")}: ${r.closed.length}` + (r.failed.length ? ` · ✗ ${r.failed.map(f => f.symbol).join(", ")}` : ""), 6000);
+    } catch (e) { toast(e.message, 6000); }
+    loadTrading(); loadAccount();
+  });
+
+  $("#order-form").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const f = ev.target;
+    const num = n => f[n].value === "" ? undefined : Number(f[n].value);
+    try {
+      const tk = await api("/api/orders", { method: "POST", json: {
+        symbol: f.symbol.value, direction: f.direction.value, stop_loss: num("stop_loss"),
+        take_profit: num("take_profit"), risk_percent: num("risk_percent"), volume: num("volume") } });
+      $("#order-wrap").open = false;
+      const d = document.createElement("div"); $("#tickets").prepend(d); renderTicket(tk, d);
+    } catch (e) { toast(e.message, 6000); }
+  });
+
+  $("#btn-allowed-save").addEventListener("click", async () => {
+    const list = $("#allowed-edit").value.split(/[,\s]+/).filter(Boolean);
+    try { await api("/api/execution", { method: "PUT", json: { allowed_symbols: list } }); toast(t("saved")); loadTrading(); }
+    catch (e) { toast(e.message); }
+  });
+
   // ---------- account (Phase 4, read-only) ----------
   async function loadAccount() {
     let s;
@@ -823,7 +946,7 @@
            ${m.server ? esc(m.server) : ""} ${m.account_type ? `(${esc(m.account_type)})` : ""} ${m.error ? esc(m.error) : ""}`}</dd>
         <dt>${t("ai_models")}</dt><dd>${esc(s.models.analysis)} (${esc(s.models.effort)}) / ${esc(s.models.routine)}</dd>
         <dt>${t("ai_key")}</dt><dd><span class="badge ${s.ai_configured ? "ok" : "bad"}">${s.ai_configured ? t("configured") : t("missing")}</span></dd>
-        <dt>${t("execution")}</dt><dd><span class="badge ok">${t("off")}</span></dd>`;
+        <dt>${t("execution")}</dt><dd><span class="badge ${s.execution_enabled ? "bad" : "ok"}">${s.execution_enabled ? t("exec_on") : t("off")}</span></dd>`;
       updateSubtitle();
       const audit = await api("/api/audit?limit=50");
       $("#audit-out").innerHTML = audit.map(a =>

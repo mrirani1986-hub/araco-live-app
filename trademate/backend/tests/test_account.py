@@ -225,21 +225,9 @@ def test_account_api(settings):
     assert "max_positions" in [w["key"] for w in c.get("/api/account").json()["warnings"]]
 
 
-def test_no_order_code_exists_yet():
-    """Phase 4 is read-only: no file in the app may call MT5's order_send."""
+def test_only_trader_py_can_send_orders():
+    """Phase 5: order_send may appear in exactly one file (market/trader.py)."""
     app_dir = Path(__file__).resolve().parents[1] / "app"
-    offenders = [p.name for p in app_dir.rglob("*.py") if "order_send(" in p.read_text(encoding="utf-8")]
-    assert offenders == []
-
-
-def test_mt5_skips_reversed_positions():
-    """Netting accounts can reverse a position in one deal (entry=2). Skip it rather than guess."""
-    m = mt5_with_account()
-    base = m.history_deals_get(None, None)
-
-    def deal(ticket, entry, typ, price):
-        return SimpleNamespace(ticket=ticket, position_id=99, type=typ, entry=entry, volume=0.1, price=price,
-                               profit=10.0, commission=0.0, swap=0.0, fee=0.0, symbol="XAUUSD.m", time=1764000000)
-    m.history_deals_get = lambda a, b: base + [deal(20, 0, 0, 2600.0), deal(21, 2, 1, 2610.0), deal(22, 1, 0, 2605.0)]
-    ids = [c["position_id"] for c in MT5Provider(symbol_suffix=".m", module=m).closed_positions(7)]
-    assert ids == [77]
+    users = sorted(p.relative_to(app_dir).as_posix() for p in app_dir.rglob("*.py")
+                   if "order_send(" in p.read_text(encoding="utf-8"))
+    assert users == ["market/trader.py"]

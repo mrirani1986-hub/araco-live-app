@@ -151,6 +151,11 @@ class MockAccountProvider(MockProvider):
             ("EURUSD", "sell", 0.50, 0.0012, None, -0.0040)]   # no stop-loss -> a warning
     balance = 10_000.0
 
+    def __init__(self, now=None):
+        super().__init__(now)
+        self.paper: list[dict] = []          # positions opened by PaperTrader (Phase 5)
+        self.closed_samples: set[int] = set()  # sample positions "closed" by PaperTrader
+
     def _profit(self, symbol, direction, volume, price_open, price_now) -> float:
         spec = self.symbol_spec(symbol)
         sign = 1 if direction == "buy" else -1
@@ -171,6 +176,12 @@ class MockAccountProvider(MockProvider):
                 "price_current": now, "profit": self._profit(sym, d, vol, open_, now), "swap": 0.0,
                 "opened_at": self._now().strftime("%Y-%m-%d 08:00") + " (server)",
             })
+        out = [p for p in out if p["ticket"] not in self.closed_samples]
+        for x in self.paper:
+            p = self.get_price(x["symbol"])
+            now = p["bid"] if x["direction"] == "buy" else p["ask"]
+            out.append({**x, "price_current": now, "swap": 0.0, "opened_at": "paper",
+                        "profit": self._profit(x["symbol"], x["direction"], x["volume"], x["price_open"], now)})
         return out
 
     def account_info(self) -> dict:

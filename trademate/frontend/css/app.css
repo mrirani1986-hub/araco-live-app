@@ -263,6 +263,22 @@ details[open] > summary { margin-bottom: 10px; }
 .pos-list .pp { flex: none; font: 600 16px var(--mono); direction: ltr; }
 #btn-import { margin-bottom: 8px; }
 
+/* ---------- trading (Phase 5) ---------- */
+.trade-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.trade-head h3 { margin: 0; }
+.btn.kill { width: 100%; background: var(--danger); color: #fff; border: 0; font-size: 16px; padding: 14px; }
+#order-wrap { margin: 12px 0; }
+.ticket { margin-top: 10px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;
+          background: var(--surface-2); display: grid; gap: 6px; }
+.ticket.proposed { border-color: var(--warn); }
+.ticket.executed { border-color: var(--accent); }
+.ticket.rejected, .ticket.failed { border-color: var(--danger); }
+.tk-head, .tk-main { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tk-head { justify-content: space-between; }
+.tk-main b { font: 600 17px var(--mono); }
+.msg .ticket { background: var(--surface-2); }
+#allowed-edit { margin-bottom: 8px; }
+
 /* ---------- drawer ---------- */
 .drawer { position: fixed; inset: 0; z-index: 10; display: flex; }
 .drawer-panel { width: min(320px, 85vw); background: var(--surface); border-inline-end: 1px solid var(--line);

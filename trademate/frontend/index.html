@@ -250,6 +250,37 @@
     <!-- Market tab: quick price + risk calculator -->
     <main id="tab-market" class="tab" hidden>
       <div class="scroll">
+        <!-- Trading (Phase 5) -->
+        <section class="card" id="trade-card" hidden>
+          <div class="trade-head">
+            <h3><span data-i18n="trading"></span> <span id="exec-badge"></span></h3>
+            <button class="btn small-btn" type="button" id="btn-exec-toggle"></button>
+          </div>
+          <button class="btn kill" type="button" id="btn-kill" data-i18n="kill_switch"></button>
+          <p class="muted small" data-i18n="kill_hint"></p>
+          <details id="order-wrap">
+            <summary><h3 class="inline" data-i18n="new_order"></h3></summary>
+            <form id="order-form" class="grid">
+              <label><span data-i18n="symbol"></span><select name="symbol" id="order-symbol"></select></label>
+              <label><span data-i18n="direction"></span>
+                <select name="direction"><option value="buy" data-i18n="buy"></option><option value="sell" data-i18n="sell"></option></select></label>
+              <label><span data-i18n="stop_loss"></span><input name="stop_loss" type="number" step="any" inputmode="decimal" required></label>
+              <label><span data-i18n="take_profit"></span><input name="take_profit" type="number" step="any" inputmode="decimal"></label>
+              <label><span data-i18n="risk_pct"></span><input name="risk_percent" type="number" step="any" inputmode="decimal"></label>
+              <label><span data-i18n="lots_opt"></span><input name="volume" type="number" step="any" inputmode="decimal"></label>
+              <p class="muted small span2" data-i18n="order_hint"></p>
+              <button class="btn primary span2" type="submit" data-i18n="prepare_ticket"></button>
+            </form>
+          </details>
+          <div id="tickets"></div>
+          <details>
+            <summary><h3 class="inline" data-i18n="allowed_symbols"></h3></summary>
+            <p class="muted small" data-i18n="allowed_hint"></p>
+            <input id="allowed-edit" dir="ltr">
+            <button class="btn" type="button" id="btn-allowed-save" data-i18n="save"></button>
+          </details>
+        </section>
+
         <!-- Account (Phase 4, read-only) -->
         <section class="card" id="acct-card">
           <h3><span data-i18n="account"></span> <span id="acct-badge"></span></h3>
