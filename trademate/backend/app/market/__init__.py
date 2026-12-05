@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from ..config import Settings
 from .base import MarketDataError, MarketDataProvider, SymbolSpec, TIMEFRAMES, normalize_timeframe
-from .mock import MockProvider
+from .mock import MockAccountProvider, MockProvider
 
 
 def make_provider(settings: Settings) -> MarketDataProvider:
@@ -13,8 +13,10 @@ def make_provider(settings: Settings) -> MarketDataProvider:
                            settings.mt5_path, settings.mt5_symbol_suffix)
     if settings.market_provider == "mock":
         return MockProvider()
+    if settings.market_provider == "mock-account":  # demo of the Account tab without MT5
+        return MockAccountProvider()
     raise MarketDataError(f"Unknown MARKET_PROVIDER '{settings.market_provider}' (use mock or mt5)")
 
 
 __all__ = ["make_provider", "MarketDataError", "MarketDataProvider", "SymbolSpec",
-           "TIMEFRAMES", "normalize_timeframe", "MockProvider"]
+           "TIMEFRAMES", "normalize_timeframe", "MockProvider", "MockAccountProvider"]

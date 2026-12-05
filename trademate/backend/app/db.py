@@ -127,6 +127,7 @@ CREATE TABLE IF NOT EXISTS journal_trades (
     r_multiple REAL,
     pnl REAL,                                    -- final P&L used in statistics
     source TEXT NOT NULL DEFAULT 'user',         -- user | agent | mt5
+    mt5_position_id INTEGER,                     -- set for trades imported from MT5 (Phase 4)
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -195,6 +196,11 @@ class Database:
             # Conversations made before Phase 2 keep the Phase 1 prompt and tools.
             self._conn.execute(
                 "ALTER TABLE conversations ADD COLUMN agent_version INTEGER NOT NULL DEFAULT 1")
+        jcols = {r[1] for r in self._conn.execute("PRAGMA table_info(journal_trades)")}
+        if "mt5_position_id" not in jcols:  # journal created in Phase 3
+            self._conn.execute("ALTER TABLE journal_trades ADD COLUMN mt5_position_id INTEGER")
+        self._conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_journal_mt5 "
+                           "ON journal_trades(mt5_position_id) WHERE mt5_position_id IS NOT NULL")
 
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:

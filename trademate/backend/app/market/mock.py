@@ -138,3 +138,62 @@ class MockProvider(MarketDataProvider):
             "low": np.round(lows, d), "close": np.round(closes, d),
             "volume": rng.integers(100, 5000, size=count),
         }).tail(want).reset_index(drop=True)
+
+
+class MockAccountProvider(MockProvider):
+    """Mock prices PLUS a fake demo account with two open positions and some history.
+    Used for demos/tests of the Account tab (Phase 4). All values are labelled MOCK."""
+
+    supports_account = True
+
+    # (symbol, direction, volume, open offset from current price, sl offset, tp offset)
+    OPEN = [("XAUUSD", "buy", 0.10, -8.0, -20.0, 25.0),
+            ("EURUSD", "sell", 0.50, 0.0012, None, -0.0040)]   # no stop-loss -> a warning
+    balance = 10_000.0
+
+    def _profit(self, symbol, direction, volume, price_open, price_now) -> float:
+        spec = self.symbol_spec(symbol)
+        sign = 1 if direction == "buy" else -1
+        return round(sign * (price_now - price_open) / spec.tick_size * spec.tick_value * volume, 2)
+
+    def positions(self) -> list[dict]:
+        out = []
+        for i, (sym, d, vol, off, sl, tp) in enumerate(self.OPEN):
+            p = self.get_price(sym)
+            now = p["bid"] if d == "buy" else p["ask"]
+            spec = self.symbol_spec(sym)
+            mid = (p["bid"] + p["ask"]) / 2
+            open_ = round(mid + off, spec.digits)
+            out.append({
+                "ticket": 1000 + i, "symbol": sym, "direction": d, "volume": vol, "price_open": open_,
+                "sl": None if sl is None else round(open_ + sl, spec.digits),
+                "tp": None if tp is None else round(open_ + tp, spec.digits),
+                "price_current": now, "profit": self._profit(sym, d, vol, open_, now), "swap": 0.0,
+                "opened_at": self._now().strftime("%Y-%m-%d 08:00") + " (server)",
+            })
+        return out
+
+    def account_info(self) -> dict:
+        floating = sum(p["profit"] for p in self.positions())
+        margin = 450.0
+        equity = self.balance + floating
+        return {"login": 12345678, "server": "MOCK-Demo", "currency": "USD", "name": "Demo",
+                "balance": self.balance, "equity": round(equity, 2), "margin": margin,
+                "free_margin": round(equity - margin, 2), "margin_level": round(equity / margin * 100, 1),
+                "leverage": 100, "profit": round(floating, 2), "account_type": "demo"}
+
+    def closed_positions(self, days: int = 7) -> list[dict]:
+        today = self._now()
+        day = lambda n: (today - timedelta(days=n)).strftime("%Y-%m-%d")  # noqa: E731
+        rows = [
+            {"position_id": 501, "symbol": "XAUUSD", "direction": "buy", "volume": 0.1, "entry": 2640.0,
+             "exit": 2660.0, "stop_loss": 2630.0, "take_profit": 2660.0,
+             "opened_at": day(3) + " 09:15", "closed_at": day(3) + " 13:40", "profit": 196.5},
+            {"position_id": 502, "symbol": "EURUSD", "direction": "sell", "volume": 0.3, "entry": 1.0850,
+             "exit": 1.0870, "stop_loss": 1.0870, "take_profit": 1.0800,
+             "opened_at": day(2) + " 10:00", "closed_at": day(2) + " 11:30", "profit": -62.1},
+            {"position_id": 503, "symbol": "XAUUSD", "direction": "sell", "volume": 0.05, "entry": 2665.0,
+             "exit": 2655.0, "stop_loss": None, "take_profit": None,
+             "opened_at": day(1) + " 14:00", "closed_at": day(1) + " 16:20", "profit": 48.9},
+        ]
+        return [r for r in rows if r["closed_at"] >= day(days)]

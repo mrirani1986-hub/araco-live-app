@@ -135,7 +135,7 @@
 
   // ---------- tabs ----------
   const TABS = ["chat", "journal", "alerts", "market", "settings"];
-  let alertsTimer = null;
+  let alertsTimer = null, acctTimer = null;
   function switchTab(name) {
     if (!TABS.includes(name)) name = "chat";
     $$(".tabbar button").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
@@ -145,6 +145,8 @@
     clearInterval(alertsTimer);
     if (name === "alerts") { loadAlerts(); alertsTimer = setInterval(loadAlerts, 30000); }
     if (name === "journal") loadJournal();
+    clearInterval(acctTimer);
+    if (name === "market") { loadAccount(); acctTimer = setInterval(() => { if (!document.hidden) loadAccount(); }, 5000); }
     if (name !== "chat") $("#top-title").textContent = t("tab_" + name);
     else updateTitle();
   }
@@ -373,6 +375,7 @@
       renderSetups(data.stats);
       renderTrades(data.trades);
       fillSetups(data.setups);
+      $("#btn-import").hidden = !(state.settings && state.settings.account_supported);
       const [reviews, s] = await Promise.all([api("/api/journal-reviews"), api("/api/settings")]);
       state.settings = s;
       $("#j-auto").checked = s.weekly_review_enabled;
@@ -557,6 +560,63 @@
     const list = $("#j-setups-edit").value.split("\n").map(x => x.trim()).filter(Boolean);
     try { const r = await api("/api/journal-setups", { method: "PUT", json: { setups: list } }); fillSetups(r.setups); toast(t("saved")); }
     catch (e) { toast(e.message); }
+  });
+
+
+  // ---------- account (Phase 4, read-only) ----------
+  async function loadAccount() {
+    let s;
+    try { s = await api("/api/account"); }
+    catch (e) {
+      $("#acct-summary").innerHTML = ""; $("#acct-badge").innerHTML = "";
+      $("#acct-note").textContent = e.status === 400 ? t("no_account") : e.message;
+      $("#risk-card").hidden = true; $("#pos-card").hidden = true;
+      return;
+    }
+    const a = s.account, d = s.daily;
+    $("#pos-card").hidden = false;
+    const rb = $("#risk-form").balance;
+    if (!rb.value) rb.placeholder = `${a.balance} (MT5)`;
+    $("#acct-badge").innerHTML = `<span class="badge ${a.account_type === "demo" ? "ok" : "bad"}">${a.account_type === "demo" ? t("demo") : t("real")}</span>`
+      + (s.source === "MOCK" ? ` <span class="badge warn">MOCK</span>` : "");
+    const tiles = [
+      [t("balance_l"), money(a.balance), a.currency],
+      [t("equity"), money(a.equity), ""],
+      [t("floating"), money(s.totals.floating), "", polarity(s.totals.floating)],
+      [t("today_pl"), money(d.total), d.percent != null ? `${signed(d.percent)}% / ${d.limit_percent}%` : "", polarity(d.total)],
+      [t("margin_level"), a.margin_level != null ? Math.round(a.margin_level) + "%" : "—", ""],
+      [t("free_margin"), money(a.free_margin), `1:${a.leverage}`],
+    ];
+    $("#acct-summary").innerHTML = tiles.map(([k, v, sub, cls]) =>
+      `<div><small>${esc(k)}</small><b class="${cls || ""}">${esc(String(v))}</b>${sub ? `<small class="num">${esc(sub)}</small>` : ""}</div>`).join("");
+    $("#acct-note").textContent = `${a.server} · #${a.login} · ${t("read_only")}`
+      + (a.account_type === "demo" ? "" : ` ⚠ ${t("real_warning")}`);
+
+    const ws = s.warnings;
+    $("#risk-card").hidden = !ws.length;
+    $("#risk-list").innerHTML = ws.map(w =>
+      `<li class="${w.level}">${w.level === "critical" ? "⛔" : "⚠️"} <span dir="auto">${esc(state.lang === "ar" ? w.text_ar : w.text_en)}</span></li>`).join("");
+
+    $("#pos-count").textContent = s.positions.length ? `(${s.positions.length})` : "";
+    $("#pos-list").innerHTML = s.positions.length ? s.positions.map(p => `<li>
+        <div class="pm">
+          <div class="pt"><b>${esc(p.symbol)}</b> <span class="badge ${p.direction === "buy" ? "ok" : "bad"}">${p.direction === "buy" ? t("buy") : t("sell")}</span> <bdi dir="ltr">${p.volume}</bdi></div>
+          <div class="ps"><bdi dir="ltr">${p.price_open} → ${p.price_current}</bdi></div>
+          <div class="ps"><bdi dir="ltr">SL ${p.sl ?? "—"} · TP ${p.tp ?? "—"}</bdi>
+            ${p.risk_money == null ? ` <span class="badge bad">${t("no_sl")}</span>`
+              : ` · ${t("risk_l")} <bdi dir="ltr">${money(p.risk_money)} (${p.risk_percent}%)</bdi>`}</div>
+        </div>
+        <div class="pp ${polarity(p.profit)}">${money(p.profit)}</div>
+      </li>`).join("") : `<li class="muted">${t("no_positions")}</li>`;
+    const tot = s.totals;
+    $("#pos-risk").innerHTML = s.positions.length
+      ? `${t("open_risk_total")}: <bdi dir="ltr">${money(tot.open_risk_money)} (${tot.open_risk_percent ?? 0}%)</bdi>${tot.has_unprotected ? " + ∞" : ""}`
+      : "";
+  }
+
+  $("#btn-import").addEventListener("click", async () => {
+    try { const r = await api("/api/journal-import?days=30", { method: "POST" }); toast(`${t("imported")}: ${r.added}`); loadJournal(); }
+    catch (e) { toast(e.message, 6000); }
   });
 
   // ---------- alerts tab (Phase 2) ----------
@@ -748,6 +808,11 @@
       const f = $("#settings-form");
       f.paper_balance.value = s.balance; f.default_risk_percent.value = s.default_risk_percent;
       f.max_risk_percent.value = s.max_risk_percent;
+      f.max_total_risk_percent.value = s.limits.max_total_risk_percent;
+      f.max_daily_loss_percent.value = s.limits.max_daily_loss_percent;
+      f.max_open_positions.value = s.limits.max_open_positions;
+      f.risk_notifications.checked = s.risk_notifications;
+      f.auto_import_mt5.checked = s.auto_import_mt5;
       const rf = $("#risk-form");
       if (!rf.balance.value) rf.balance.placeholder = s.balance;
       if (!rf.risk_percent.value) rf.risk_percent.placeholder = s.default_risk_percent;
@@ -772,7 +837,11 @@
     try {
       await api("/api/settings", { method: "PUT", json: {
         paper_balance: Number(f.paper_balance.value), default_risk_percent: Number(f.default_risk_percent.value),
-        max_risk_percent: Number(f.max_risk_percent.value) } });
+        max_risk_percent: Number(f.max_risk_percent.value),
+        max_total_risk_percent: Number(f.max_total_risk_percent.value),
+        max_daily_loss_percent: Number(f.max_daily_loss_percent.value),
+        max_open_positions: Number(f.max_open_positions.value),
+        risk_notifications: f.risk_notifications.checked, auto_import_mt5: f.auto_import_mt5.checked } });
       msg.className = "ok small"; msg.textContent = t("saved");
     } catch (e) { msg.className = "error"; msg.textContent = e.message; }
   });

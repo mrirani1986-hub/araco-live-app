@@ -14,7 +14,7 @@ Your API keys and broker details stay on the PC. The phone only ever sees the ap
 
 ---
 
-## What's in this version (Phases 1 to 3)
+## What's in this version (Phases 1 to 4)
 
 | Feature | Status |
 |---|---|
@@ -32,7 +32,9 @@ Your API keys and broker details stay on the PC. The phone only ever sees the ap
 | Trade journal with screenshots, R and P&L computed for you | ✅ Phase 3 |
 | Stats: win rate, average R, profit factor, max drawdown, best/worst setups, equity curve | ✅ Phase 3 |
 | Weekly review written by the AI (automatic every Sunday) | ✅ Phase 3 |
-| Account / positions from MT5 | Phase 4 |
+| MT5 account: balance, equity, margin, open positions with live P&L (read-only) | ✅ Phase 4 |
+| Risk warnings (no stop-loss, limits, daily loss, low margin) + notifications | ✅ Phase 4 |
+| Closed MT5 trades imported into the journal automatically | ✅ Phase 4 |
 | Placing orders (with confirmation, demo first) | Phase 5 |
 
 TradeMate **cannot place trades** in this version. The code for orders doesn't exist yet.
@@ -280,7 +282,42 @@ there were no trades).
 
 **Your setup list** is at the bottom of the Journal tab (*Setup list*): one name per line.
 
-## 12. Start TradeMate automatically when the PC starts (optional)
+## 12. Your MT5 account and risk warnings (Phase 4)
+
+Open the **Account** tab (الحساب). It needs `MARKET_PROVIDER=mt5` and MT5 open.
+
+- **Top:** balance, equity, open profit/loss, **today's result** against your daily limit,
+  margin level and free margin. A green **demo** or red **REAL** badge shows which account
+  MT5 is logged into.
+- **Open positions:** each with entry → current price, SL/TP, live profit/loss, and how
+  much it risks (money and % of balance). Refreshes every 5 seconds while the tab is open.
+- **Read-only:** TradeMate can only *read* your account. It has no code that can open,
+  change or close a trade (a test checks this). Trading arrives in Phase 5, demo first,
+  and only with your confirmation.
+
+**Risk warnings:** set your limits in **Settings → Risk settings**:
+
+| Limit | Default | Warning when… |
+|---|---|---|
+| Max risk per trade | 2% | one position would lose more than this at its stop-loss |
+| Max total open risk | 5% | all open positions together risk more than this |
+| Max open positions | 5 | you have more positions open |
+| Max daily loss | 3% | today's closed + open result is down by this much |
+| (always) | | a position has **no stop-loss**, or margin level is below 200% / 100% |
+
+Warnings show in red/yellow at the top of the Account tab. TradeMate checks every minute
+and sends **one notification** when a new warning appears (not every minute). You can turn
+the notifications off in Settings.
+
+**Journal import:** every 10 minutes, trades you closed in MT5 are copied into the journal
+with MT5's exact profit (incl. commission and swap). Tap a trade to add the setup and notes.
+R is calculated when the trade was opened with a stop-loss. There's also an **Import from
+MT5** button in the Journal tab (last 30 days). Times of imported trades are your
+broker's server time.
+
+**Lot calculator:** now uses your **real MT5 balance** automatically.
+
+## 13. Start TradeMate automatically when the PC starts (optional)
 
 1. Press `Win+R`, type `shell:startup`, press Enter.
 2. Put a **shortcut** to `C:\TradeMate\trademate\start-trademate.bat` in that folder.
@@ -289,7 +326,7 @@ there were no trades).
 
 ---
 
-## 13. How much does the AI cost?
+## 14. How much does the AI cost?
 
 Every answer shows its cost, and **Settings → AI cost** shows today, this month and all time.
 Rough guide:
@@ -316,7 +353,7 @@ re-runs it on a recommended backup model. This is the "fallback" setting in
 
 ---
 
-## 14. Security checklist ✅
+## 15. Security checklist ✅
 
 - [ ] `.env` secrets encrypted (`python -m app.cli encrypt-env`) and `master.key` backed up on a USB stick.
 - [ ] `HOST=127.0.0.1` in `.env`. That way only Tailscale's HTTPS can reach the app.
@@ -327,11 +364,12 @@ re-runs it on a recommended backup model. This is the "fallback" setting in
   - **Turn on IP whitelisting** for your PC's public IP only.
   - Give only the permissions needed (read-only for Phase 4).
 - [ ] Windows is updated and has a password; the PC is not shared.
+- [ ] In MT5, keep using your **demo** account until Phase 5 has been tested. The Account tab shows a red **REAL** badge if MT5 is logged into a live account.
 - [ ] Settings → *Audit log* lists every tool the AI used. Check it now and then.
 
 ---
 
-## 15. Backups
+## 16. Backups
 
 Everything lives in `backend\data\`:
 - `trademate.db`: chats, settings, costs, audit log
@@ -343,7 +381,7 @@ Stop TradeMate and copy the whole `data` folder somewhere safe (USB or cloud) ev
 
 ---
 
-## 16. Problems?
+## 17. Problems?
 
 | Problem | Fix |
 |---|---|
@@ -383,6 +421,7 @@ trademate/
 │   │   ├── alerts.py          alert conditions + background checker (Phase 2)
 │   │   ├── journal.py         trade journal: R, P&L and statistics (Phase 3)
 │   │   ├── review.py          weekly AI review + Sunday scheduler
+│   │   ├── risk_monitor.py    account snapshot, risk warnings, background watcher (Phase 4)
 │   │   ├── notifier.py        sends notifications: Web Push, then Telegram
 │   │   ├── webpush.py         Web Push encryption (RFC 8291) + VAPID signing
 │   │   ├── telegram.py        Telegram bot messages

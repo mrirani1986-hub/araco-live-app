@@ -5,6 +5,7 @@ function (what actually runs). Every call is written to the audit log.
 Phase 1 tools: get_price, get_candles, compute_indicators, calc_position_size.
 Phase 2 adds:  create_alert, list_alerts.
 Phase 3 adds:  journal_add, journal_stats.
+Phase 4 adds:  get_account, get_positions (read-only).
 Later phases add journal, account/positions and order tools.
 
 The tool list (and system prompt) must stay the same for the whole life of a
@@ -18,7 +19,7 @@ import json
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from .. import alerts, audit, indicators, journal, risk
+from .. import alerts, audit, indicators, journal, risk, risk_monitor
 from ..config import Settings
 from ..db import Database
 from ..market import MarketDataError, MarketDataProvider, TIMEFRAMES, normalize_timeframe
@@ -151,22 +152,48 @@ JOURNAL_TOOLS: list[dict] = [
     },
 ]
 
+ACCOUNT_TOOLS: list[dict] = [
+    {
+        "name": "get_account",
+        "description": "The user's MT5 trading account (read-only): balance, equity, margin, free margin, "
+                       "margin level, leverage, demo or real, and today's result vs the daily loss limit.",
+        "input_schema": _schema({}, []),
+    },
+    {
+        "name": "get_positions",
+        "description": "Open positions (read-only) with live P&L, stop-loss, risk in money and % of balance, "
+                       "net exposure per symbol, total open risk, and warnings against the user's limits.",
+        "input_schema": _schema({}, []),
+    },
+]
+
 # Strict mode: Claude's tool inputs always match these schemas exactly.
-for _t in TOOL_DEFINITIONS + ALERT_TOOLS + JOURNAL_TOOLS:
+for _t in TOOL_DEFINITIONS + ALERT_TOOLS + JOURNAL_TOOLS + ACCOUNT_TOOLS:
     _t["strict"] = True
 
 # Each version = (tools, system prompt). Never edit an existing version.
-from .prompts import SYSTEM_PROMPT_V1, SYSTEM_PROMPT_V2, SYSTEM_PROMPT_V3  # noqa: E402
+from .prompts import SYSTEM_PROMPT_V1, SYSTEM_PROMPT_V2, SYSTEM_PROMPT_V3, SYSTEM_PROMPT_V4  # noqa: E402
 
 AGENT_VERSIONS: dict[int, tuple[list[dict], str]] = {
     1: (TOOL_DEFINITIONS, SYSTEM_PROMPT_V1),
     2: (TOOL_DEFINITIONS + ALERT_TOOLS, SYSTEM_PROMPT_V2),
     3: (TOOL_DEFINITIONS + ALERT_TOOLS + JOURNAL_TOOLS, SYSTEM_PROMPT_V3),
+    4: (TOOL_DEFINITIONS + ALERT_TOOLS + JOURNAL_TOOLS + ACCOUNT_TOOLS, SYSTEM_PROMPT_V4),
 }
-CURRENT_AGENT_VERSION = 3
+CURRENT_AGENT_VERSION = 4
 
 
 # --- risk defaults (editable in Settings) ------------------------------------------
+def account_balance(provider) -> float | None:
+    """Real balance from MT5 when connected, else None."""
+    if not getattr(provider, "supports_account", False):
+        return None
+    try:
+        return float(provider.account_info()["balance"])
+    except Exception:
+        return None
+
+
 def risk_settings(db: Database, settings: Settings) -> dict:
     return {
         "balance": float(db.get_setting("paper_balance", settings.paper_balance)),
@@ -216,7 +243,8 @@ def t_calc_position_size(ctx: ToolContext, inp: dict) -> dict:
     spec = ctx.provider.symbol_spec(inp["symbol"])
     entry, sl = _num(inp, "entry"), _num(inp, "stop_loss")
     tp = _num(inp, "take_profit", required=False)
-    balance = _num(inp, "balance", required=False) or rs["balance"]
+    real = account_balance(ctx.provider)
+    balance = _num(inp, "balance", required=False) or real or rs["balance"]
     risk_pct = _num(inp, "risk_percent", required=False) or rs["default_risk_percent"]
     result = risk.position_size(spec, balance, risk_pct, entry, sl, rs["max_risk_percent"])
     if tp is not None:
@@ -224,7 +252,8 @@ def t_calc_position_size(ctx: ToolContext, inp: dict) -> dict:
             result["warnings"].append("Take-profit is on the wrong side of the entry for this direction.")
         result["take_profit"] = tp
         result["risk_reward"] = risk.risk_reward(entry, sl, tp)
-    result["balance_source"] = "user input" if inp.get("balance") else "paper balance from Settings"
+    result["balance_source"] = ("user input" if inp.get("balance") else
+                                "MT5 account balance" if real else "paper balance from Settings")
     result["max_risk_percent_limit"] = rs["max_risk_percent"]
     result["source"] = ctx.source
     return result
@@ -258,6 +287,20 @@ def t_journal_stats(ctx: ToolContext, inp: dict) -> dict:
     return s
 
 
+def t_get_account(ctx: ToolContext, inp: dict) -> dict:
+    snap = risk_monitor.snapshot(ctx.db, ctx.provider)
+    return {"account": snap["account"], "today": snap["daily"], "open_positions": len(snap["positions"]),
+            "open_risk": snap["totals"], "limits": snap["limits"],
+            "warnings": [w["text_en"] for w in snap["warnings"]], "source": snap["source"]}
+
+
+def t_get_positions(ctx: ToolContext, inp: dict) -> dict:
+    snap = risk_monitor.snapshot(ctx.db, ctx.provider)
+    return {"positions": snap["positions"], "exposure": snap["exposure"], "open_risk": snap["totals"],
+            "limits": snap["limits"], "warnings": [w["text_en"] for w in snap["warnings"]],
+            "source": snap["source"]}
+
+
 TOOL_FUNCTIONS: dict[str, Callable[[ToolContext, dict], dict]] = {
     "get_price": t_get_price,
     "get_candles": t_get_candles,
@@ -267,6 +310,8 @@ TOOL_FUNCTIONS: dict[str, Callable[[ToolContext, dict], dict]] = {
     "list_alerts": t_list_alerts,
     "journal_add": t_journal_add,
     "journal_stats": t_journal_stats,
+    "get_account": t_get_account,
+    "get_positions": t_get_positions,
 }
 
 

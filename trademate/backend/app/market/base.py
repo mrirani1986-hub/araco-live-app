@@ -77,3 +77,22 @@ class MarketDataProvider(ABC):
 
     def status(self) -> dict:
         return {"provider": self.name, "connected": True, "mock": self.is_mock}
+
+    # --- account (Phase 4, READ-ONLY: there is deliberately no order code here) -------
+    supports_account: bool = False
+
+    def account_info(self) -> dict:
+        """{'login','server','currency','balance','equity','margin','free_margin',
+        'margin_level','leverage','account_type': 'demo'|'real'}"""
+        raise MarketDataError("This data source has no trading account.")
+
+    def positions(self) -> list[dict]:
+        """Open positions: {'ticket','symbol','direction','volume','price_open','sl','tp',
+        'price_current','profit','swap','opened_at'}"""
+        raise MarketDataError("This data source has no trading account.")
+
+    def closed_positions(self, days: int = 7) -> list[dict]:
+        """Positions closed in the last `days` days, one row per position:
+        {'position_id','symbol','direction','volume','entry','exit','stop_loss','take_profit',
+        'opened_at','closed_at','profit'}  (profit includes commission + swap)."""
+        raise MarketDataError("This data source has no trading account.")

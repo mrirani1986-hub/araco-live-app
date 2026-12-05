@@ -154,6 +154,7 @@
 
         <section class="card">
           <h3><span data-i18n="trades"></span> <span class="count" id="j-count"></span></h3>
+          <button class="btn small-btn" type="button" id="btn-import" data-i18n="import_mt5" hidden></button>
           <ul class="trade-list" id="j-trades"></ul>
         </section>
 
@@ -249,6 +250,21 @@
     <!-- Market tab: quick price + risk calculator -->
     <main id="tab-market" class="tab" hidden>
       <div class="scroll">
+        <!-- Account (Phase 4, read-only) -->
+        <section class="card" id="acct-card">
+          <h3><span data-i18n="account"></span> <span id="acct-badge"></span></h3>
+          <div id="acct-summary" class="stats six"></div>
+          <p class="muted small" id="acct-note"></p>
+        </section>
+        <section class="card warn-card" id="risk-card" hidden>
+          <h3 data-i18n="risk_warnings"></h3>
+          <ul class="risk-list" id="risk-list"></ul>
+        </section>
+        <section class="card" id="pos-card">
+          <h3><span data-i18n="open_positions"></span> <span class="count" id="pos-count"></span></h3>
+          <ul class="pos-list" id="pos-list"></ul>
+          <p class="muted small" id="pos-risk"></p>
+        </section>
         <section class="card">
           <h3 data-i18n="price_check"></h3>
           <form id="price-form" class="row">
@@ -287,7 +303,12 @@
           <form id="settings-form" class="grid">
             <label><span data-i18n="paper_balance"></span><input name="paper_balance" type="number" step="any" inputmode="decimal"></label>
             <label><span data-i18n="default_risk"></span><input name="default_risk_percent" type="number" step="any" inputmode="decimal"></label>
-            <label class="span2"><span data-i18n="max_risk"></span><input name="max_risk_percent" type="number" step="any" inputmode="decimal"></label>
+            <label><span data-i18n="max_risk"></span><input name="max_risk_percent" type="number" step="any" inputmode="decimal"></label>
+            <label><span data-i18n="max_total_risk"></span><input name="max_total_risk_percent" type="number" step="any" inputmode="decimal"></label>
+            <label><span data-i18n="max_daily_loss"></span><input name="max_daily_loss_percent" type="number" step="any" inputmode="decimal"></label>
+            <label><span data-i18n="max_positions"></span><input name="max_open_positions" type="number" step="1" inputmode="numeric"></label>
+            <label class="check span2"><input type="checkbox" name="risk_notifications"> <span data-i18n="risk_notif"></span></label>
+            <label class="check span2"><input type="checkbox" name="auto_import_mt5"> <span data-i18n="auto_import"></span></label>
             <button class="btn primary span2" type="submit" data-i18n="save"></button>
           </form>
           <p class="ok small" id="settings-msg"></p>
@@ -324,7 +345,7 @@
       <button type="button" data-tab="alerts">
         <svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21a2 2 0 0 0 4 0"/></svg><span data-i18n="tab_alerts"></span></button>
       <button type="button" data-tab="market">
-        <svg viewBox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg><span data-i18n="tab_market"></span></button>
+        <svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/></svg><span data-i18n="tab_market"></span></button>
       <button type="button" data-tab="settings">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg><span data-i18n="tab_settings"></span></button>
     </nav>

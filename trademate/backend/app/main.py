@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from . import alerts, audit, auth, costs, journal, review, telegram
+from . import alerts, audit, auth, costs, journal, review, risk_monitor, telegram
 from .agent.loop import Agent, AgentError, friendly_api_error, user_content
 from .agent.tools import (CURRENT_AGENT_VERSION, ToolContext, risk_settings, t_calc_position_size,
                           t_get_price)
@@ -110,6 +110,11 @@ class SettingsBody(BaseModel):
     language: str | None = None
     telegram_mode: str | None = None
     weekly_review_enabled: bool | None = None
+    max_total_risk_percent: float | None = Field(default=None, gt=0, le=50)
+    max_open_positions: int | None = Field(default=None, ge=1, le=100)
+    max_daily_loss_percent: float | None = Field(default=None, gt=0, le=50)
+    auto_import_mt5: bool | None = None
+    risk_notifications: bool | None = None
     paper_balance: float | None = Field(default=None, gt=0)
     default_risk_percent: float | None = Field(default=None, gt=0, le=10)
     max_risk_percent: float | None = Field(default=None, gt=0, le=10)
@@ -131,15 +136,18 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
     notifier = Notifier(db, settings, http)
     checker = alerts.AlertChecker(db, provider, notifier, settings.alert_check_seconds)
     scheduler = review.ReviewScheduler(db, client, settings, notifier)
+    watcher = risk_monitor.AccountWatcher(db, provider, notifier)
 
     @asynccontextmanager
     async def lifespan(_app):
         if run_background:
             checker.start()
             scheduler.start()
+            watcher.start()
         yield
         checker.stop()
         scheduler.stop()
+        watcher.stop()
 
     app = FastAPI(title="TradeMate", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.db, app.state.settings, app.state.provider = db, settings, provider
@@ -359,6 +367,10 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
             "usage": costs.summary(db),
             "execution_enabled": False,  # Phase 5
             "weekly_review_enabled": db.get_setting("weekly_review_enabled", True),
+            "limits": risk_monitor.limits(db),
+            "account_supported": provider.supports_account,
+            "auto_import_mt5": db.get_setting("auto_import_mt5", True),
+            "risk_notifications": db.get_setting("risk_notifications", True),
             "notifications": {"push_devices": notifier.subscription_count(),
                               "telegram": notifier.telegram_status(),
                               "alert_check_seconds": settings.alert_check_seconds},
@@ -516,6 +528,22 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
             raise HTTPException(502, friendly_api_error(e))
         except RuntimeError as e:
             raise HTTPException(422, str(e))
+
+    # --- account (Phase 4, read-only) --------------------------------------------------------
+    @app.get("/api/account")
+    async def account(_: str = Depends(require_user)):
+        try:
+            return await run_in_threadpool(risk_monitor.snapshot, db, provider)
+        except MarketDataError as e:
+            raise HTTPException(400, str(e))
+
+    @app.post("/api/journal-import")
+    async def journal_import(days: int = 30, _: str = Depends(require_user)):
+        try:
+            n = await run_in_threadpool(journal.import_closed, db, provider, max(1, min(days, 365)))
+        except (journal.JournalError, MarketDataError) as e:
+            raise HTTPException(400, str(e))
+        return {"added": n}
 
     @app.get("/api/usage")
     def usage(_: str = Depends(require_user)):

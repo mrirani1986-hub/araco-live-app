@@ -10,13 +10,14 @@ Two ways to connect:
      to the terminal you already logged into - no broker password stored anywhere.
   B) Fill MT5_LOGIN, MT5_PASSWORD (encrypted), MT5_SERVER to log in automatically.
 
-Phase 1 uses MT5 for READ-ONLY prices and candles. Nothing here can place orders.
+This module is READ-ONLY: prices, candles, account, positions and history.
+Nothing here can place, modify or close orders (there is no order_send call).
 Note: candle times from MT5 are in your broker's SERVER time zone.
 """
 from __future__ import annotations
 
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pandas as pd
 
@@ -160,3 +161,75 @@ class MT5Provider(MarketDataProvider):
         df["time"] = pd.to_datetime(df["time"], unit="s", utc=True)
         df = df.rename(columns={"tick_volume": "volume"})
         return df[["time", "open", "high", "low", "close", "volume"]].reset_index(drop=True)
+
+    # --- account (Phase 4, read-only) -------------------------------------------------------
+    supports_account = True
+
+    def account_info(self) -> dict:
+        with self._lock:
+            self._connect()
+            a = self.mt5.account_info()
+        if a is None:
+            raise MarketDataError(f"MT5 returned no account info ({self.mt5.last_error()}). Is it logged in?")
+        return {
+            "login": a.login, "server": a.server, "currency": a.currency, "name": getattr(a, "name", ""),
+            "balance": a.balance, "equity": a.equity, "margin": a.margin, "free_margin": a.margin_free,
+            "margin_level": a.margin_level if a.margin else None, "leverage": a.leverage,
+            "profit": a.profit, "account_type": {0: "demo", 1: "contest"}.get(a.trade_mode, "real"),
+        }
+
+    def positions(self) -> list[dict]:
+        with self._lock:
+            self._connect()
+            rows = self.mt5.positions_get()
+        if rows is None:
+            raise MarketDataError(f"Could not read positions ({self.mt5.last_error()}).")
+        return [{
+            "ticket": p.ticket, "symbol": p.symbol, "direction": "buy" if p.type == 0 else "sell",
+            "volume": p.volume, "price_open": p.price_open, "sl": p.sl or None, "tp": p.tp or None,
+            "price_current": p.price_current, "profit": p.profit, "swap": p.swap,
+            "opened_at": _fmt_time(p.time)[:16] + " (server)",
+        } for p in rows]
+
+    def closed_positions(self, days: int = 7) -> list[dict]:
+        """Group history deals by position: entry deal(s) IN, exit deal(s) OUT."""
+        now = datetime.now()
+        with self._lock:
+            self._connect()
+            deals = self.mt5.history_deals_get(now - timedelta(days=days), now + timedelta(days=2))
+        if deals is None:
+            raise MarketDataError(f"Could not read trade history ({self.mt5.last_error()}).")
+        by_pos: dict[int, list] = {}
+        for d in deals:
+            if d.type in (0, 1) and d.position_id:  # 0 buy, 1 sell (skip balance/credit deals)
+                by_pos.setdefault(d.position_id, []).append(d)
+        out = []
+        for pid, ds in by_pos.items():
+            ins = [d for d in ds if d.entry == 0]
+            outs = [d for d in ds if d.entry in (1, 3)]
+            if not ins or not outs:
+                continue  # still open, or opened before the window
+            in_vol = sum(d.volume for d in ins)
+            out_vol = sum(d.volume for d in outs)
+            if out_vol + 1e-9 < in_vol:
+                continue  # partly closed: import when fully closed
+            entry = sum(d.price * d.volume for d in ins) / in_vol
+            exit_ = sum(d.price * d.volume for d in outs) / out_vol
+            profit = sum(d.profit + d.commission + d.swap + getattr(d, "fee", 0.0) for d in ds)
+            sl = tp = None
+            with self._lock:
+                orders = self.mt5.history_orders_get(position=pid) or []
+            for o in orders:  # SL/TP as set on the opening order (later edits aren't in history)
+                if o.sl and sl is None:
+                    sl = o.sl
+                if o.tp and tp is None:
+                    tp = o.tp
+            out.append({
+                "position_id": pid, "symbol": ins[0].symbol,
+                "direction": "buy" if ins[0].type == 0 else "sell", "volume": round(in_vol, 8),
+                "entry": entry, "exit": exit_, "stop_loss": sl, "take_profit": tp,
+                "opened_at": _fmt_time(min(d.time for d in ins))[:16],
+                "closed_at": _fmt_time(max(d.time for d in outs))[:16],
+                "profit": round(profit, 2),
+            })
+        return sorted(out, key=lambda r: r["closed_at"])

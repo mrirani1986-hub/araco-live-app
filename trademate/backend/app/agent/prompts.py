@@ -99,7 +99,20 @@ Trend continuation, Reversal.
 numbers. With fewer than about 20 closed trades, say the sample is small.
 """
 
-SYSTEM_PROMPT = SYSTEM_PROMPT_V3  # used by new conversations
+# Version 4 (Phase 4): read-only access to the MT5 account.
+SYSTEM_PROMPT_V4 = SYSTEM_PROMPT_V3 + """
+# Account (read-only)
+- get_account returns balance, equity, margin and today's result; get_positions returns open \
+positions with their risk, exposure per symbol and any risk warnings against the user's limits.
+- Use them when the user asks about their account, positions, exposure or risk, and before \
+suggesting a new trade: mention existing exposure on the same symbol or correlated symbols, \
+and any active warning (no stop-loss, daily loss limit, low margin).
+- calc_position_size uses the real account balance when MT5 is connected.
+- Say whether the account is demo or real when it matters. You can read the account but \
+cannot place, change or close any order.
+"""
+
+SYSTEM_PROMPT = SYSTEM_PROMPT_V4  # used by new conversations
 
 TITLE_PROMPT = (
     "Write a short title (3 to 6 words) for a trading chat that starts with the message "

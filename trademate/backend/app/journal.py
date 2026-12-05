@@ -277,3 +277,40 @@ def period_stats(db: Database, period: str = "all", now: datetime | None = None)
     if period not in PERIODS:
         raise JournalError(f"period must be one of {', '.join(PERIODS)}")
     return {"period": period, **stats(list_trades(db, period, now))}
+
+
+# --- import from MT5 (Phase 4) -------------------------------------------------------------
+def import_closed(db: Database, provider: MarketDataProvider, days: int = 30) -> int:
+    """Copy closed MT5 positions into the journal (each one only once). Returns how many
+    were added. P&L is MT5's real figure incl. commission and swap; R is computed when
+    the opening order had a stop-loss on the loss side. Times are broker server time."""
+    if not provider.supports_account:
+        raise JournalError("Connect MT5 first (MARKET_PROVIDER=mt5 in .env).")
+    added = 0
+    for c in provider.closed_positions(days=days):
+        if db.one("SELECT 1 AS x FROM journal_trades WHERE mt5_position_id = ?", (c["position_id"],)):
+            continue
+        sign = 1 if c["direction"] == "buy" else -1
+        sl = c.get("stop_loss")
+        r = risk_money = None
+        if sl and sign * (c["entry"] - sl) > 0:  # a real stop on the loss side
+            dist = abs(c["entry"] - sl)
+            r = round(sign * (c["exit"] - c["entry"]) / dist, 2)
+            spec = _spec(provider, c["symbol"])
+            if spec:
+                risk_money = round(dist / spec.tick_size * spec.tick_value * c["volume"], 2)
+        else:
+            sl = None
+        spec = _spec(provider, c["symbol"])
+        digits = spec.digits if spec else 5
+        db.execute(
+            "INSERT INTO journal_trades(symbol, direction, entry, stop_loss, take_profit, exit_price, lots, "
+            "opened_at, closed_at, setup, notes, pnl_money, status, risk_money, r_multiple, pnl, source, "
+            "mt5_position_id) VALUES (?,?,?,?,?,?,?,?,?,'','',?, 'closed', ?,?,?, 'mt5', ?)",
+            (c["symbol"], c["direction"], round(c["entry"], digits), sl, c.get("take_profit"),
+             round(c["exit"], digits), c["volume"], c["opened_at"], c["closed_at"], c["profit"],
+             risk_money, r, c["profit"], c["position_id"]))
+        added += 1
+    if added:
+        audit.log(db, "journal", "mt5_import", {"days": days}, {"added": added})
+    return added
