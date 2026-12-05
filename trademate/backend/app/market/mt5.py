@@ -205,6 +205,8 @@ class MT5Provider(MarketDataProvider):
                 by_pos.setdefault(d.position_id, []).append(d)
         out = []
         for pid, ds in by_pos.items():
+            if any(d.entry == 2 for d in ds):
+                continue  # reversed in one deal (netting accounts): too ambiguous to import safely
             ins = [d for d in ds if d.entry == 0]
             outs = [d for d in ds if d.entry in (1, 3)]
             if not ins or not outs:
