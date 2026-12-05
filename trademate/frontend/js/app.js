@@ -395,7 +395,8 @@
       [t("avg_r"), signed(st.avg_r), `Σ ${signed(st.total_r, 1)}R`],
       [t("total_pnl"), money(st.total_pnl), ""],
       [t("profit_factor"), st.profit_factor ?? "—", ""],
-      [t("max_dd"), st.max_drawdown_r != null ? `-${st.max_drawdown_r}R` : "—", money(st.max_drawdown_money ? -st.max_drawdown_money : null)],
+      [t("max_dd"), st.max_drawdown_r == null ? "—" : st.max_drawdown_r === 0 ? "0R" : `-${st.max_drawdown_r}R`,
+        st.max_drawdown_money ? money(-st.max_drawdown_money) : ""],
     ];
     $("#j-stats").innerHTML = tiles.map(([k, v, sub]) =>
       `<div><small>${esc(k)}</small><b>${esc(String(v))}</b>${sub ? `<small class="num">${esc(sub)}</small>` : ""}</div>`).join("");
@@ -407,7 +408,7 @@
   function renderChart(curve) {
     const box = $("#j-chart"), tip = $("#j-tip");
     tip.hidden = true;
-    if (curve.length < 2) { box.innerHTML = `<p class="muted small">${t("no_trades")}</p>`; return; }
+    if (curve.length < 1) { box.innerHTML = `<p class="muted small">${t("no_trades")}</p>`; return; }
     const W = Math.max(280, box.clientWidth), H = 170, L = 40, R = 12, T = 12, B = 24;
     const pts = [{ cum_r: 0, date: "", symbol: "" }, ...curve];
     const ys = pts.map(p => p.cum_r);
@@ -426,7 +427,7 @@
       <text x="${L}" y="${H - 6}" class="ax" text-anchor="start">${esc(curve[0].date.slice(5, 10))}</text>
       <text x="${W - R}" y="${H - 6}" class="ax" text-anchor="end">${esc(curve[curve.length - 1].date.slice(5, 10))}</text>
       <path d="${path}" class="line"/>${markers}
-      <line class="cross" y1="${T}" y2="${H - B}" x1="-10" x2="-10"/>
+      <line class="cross" y1="${T}" y2="${H - B}" x1="0" x2="0" visibility="hidden"/>
       <rect x="${L}" y="0" width="${W - L - R}" height="${H}" fill="transparent" stroke="none" class="hit"/>
     </svg>`;
     const svg = $("svg", box), cross = $(".cross", box);
@@ -435,7 +436,7 @@
       const px = (ev.clientX - rect.left) * W / rect.width;
       const i = Math.max(1, Math.min(pts.length - 1, Math.round((px - L) / ((W - L - R) / (pts.length - 1)))));
       const p = pts[i];
-      cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i));
+      cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); cross.setAttribute("visibility", "visible");
       tip.hidden = false;
       tip.textContent = "";
       const l1 = document.createElement("div"); l1.textContent = `${p.date} · ${p.symbol}`;
@@ -447,7 +448,7 @@
     };
     svg.addEventListener("pointermove", move);
     svg.addEventListener("pointerdown", move);
-    svg.addEventListener("pointerleave", () => { tip.hidden = true; cross.setAttribute("x1", -10); cross.setAttribute("x2", -10); });
+    svg.addEventListener("pointerleave", () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); });
   }
 
   function renderSetups(st) {
