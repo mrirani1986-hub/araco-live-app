@@ -502,7 +502,8 @@
       out.innerHTML = `${p.source === "MOCK" ? `<p><span class="badge warn">${t("mock_banner")}</span></p>` : ""}
         <div class="quote"><div><small>${t("bid")}</small><b>${p.bid}</b></div>
         <div><small>${t("ask")}</small><b>${p.ask}</b></div>
-        <div><small>${t("spread")}</small><b>${p.spread}</b></div></div>
+        <div><small>${t("spread")}</small><b>${p.spread ?? "—"}</b></div></div>
+        ${p.market_open === false ? `<p class="warnings small">⚠ ${t("market_closed")}</p>` : ""}
         <p class="muted small">${esc(p.symbol)} · ${esc(p.time)}</p>`;
     } catch (e) { out.innerHTML = `<p class="error">${esc(e.message)}</p>`; }
   });

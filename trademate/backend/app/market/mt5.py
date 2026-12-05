@@ -29,6 +29,10 @@ except ImportError:  # pragma: no cover - exercised on Windows only
     mt5 = None
 
 
+def _fmt_time(ts: int) -> str:
+    return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+
+
 class MT5Provider(MarketDataProvider):
     name = "mt5"
 
@@ -119,12 +123,29 @@ class MT5Provider(MarketDataProvider):
         with self._lock:
             tick = self.mt5.symbol_info_tick(s)
             info = self.mt5.symbol_info(s)
-        if tick is None or info is None:
-            raise MarketDataError(f"No live price for {s} (market closed or symbol disabled?).")
+        if info is None:
+            raise MarketDataError(f"No contract details for {s} (symbol disabled?).")
+        if tick is not None and tick.bid > 0 and tick.ask > 0:
+            return {
+                "symbol": s, "bid": tick.bid, "ask": tick.ask,
+                "spread": round(tick.ask - tick.bid, info.digits),
+                "time": _fmt_time(tick.time) + " (server)",
+                "market_open": True,
+            }
+        # No live quote (weekend, holiday, or symbol just added to Market Watch):
+        # use the last closed price from candles - and say so clearly. Never return 0.
+        with self._lock:
+            rates = self.mt5.copy_rates_from_pos(s, self.mt5.TIMEFRAME_M1, 0, 1)
+        if rates is None or len(rates) == 0:
+            raise MarketDataError(
+                f"No price for {s}: no live quote and no candle history. Open {s} in MT5 "
+                "(Market Watch) once so the terminal downloads its data, then try again.")
+        close = float(rates[-1]["close"])
         return {
-            "symbol": s, "bid": tick.bid, "ask": tick.ask,
-            "spread": round(tick.ask - tick.bid, info.digits),
-            "time": datetime.fromtimestamp(tick.time, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S") + " (server)",
+            "symbol": s, "bid": close, "ask": close, "spread": None,
+            "time": _fmt_time(int(rates[-1]["time"])) + " (server, last candle)",
+            "market_open": False,
+            "note": "No live quote - market is probably closed. This is the LAST CLOSE, not a live price.",
         }
 
     def get_candles(self, symbol: str, timeframe: str, count: int) -> pd.DataFrame:

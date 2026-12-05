@@ -54,6 +54,7 @@ window.I18N = {
     notif_history: "سجل الإشعارات", no_alerts: "لا يوجد", now_value: "الآن", rearm: "إعادة تفعيل",
     by_ai: "من المساعد", fired_at: "انطلق", error_label: "خطأ", sent: "أُرسل",
     not_delivered: "لم يصل الإشعار - فعّل الإشعارات أو اربط تيليجرام",
+    market_closed: "السوق مغلق - هذا آخر سعر إغلاق وليس سعراً مباشراً",
   },
   en: {
     login_sub: "Your personal trading assistant", password: "Password", pin: "PIN",
@@ -109,5 +110,6 @@ window.I18N = {
     notif_history: "Notification history", no_alerts: "None", now_value: "Now", rearm: "Re-arm",
     by_ai: "by assistant", fired_at: "Fired", error_label: "Error", sent: "Sent",
     not_delivered: "Not delivered - enable notifications or connect Telegram",
+    market_closed: "Market closed - this is the last close, not a live price",
   },
 };

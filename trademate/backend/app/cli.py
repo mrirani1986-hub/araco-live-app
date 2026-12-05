@@ -64,6 +64,9 @@ def check() -> None:
         p = make_provider(s)
         print(f"Market status        : {p.status()}")
         print(f"Gold price test      : {p.get_price('XAUUSD')}")
+        df = p.get_candles("XAUUSD", "H1", 300)
+        last = df.iloc[-1]
+        print(f"Gold H1 candles      : {len(df)} candles, last {last['time']} close {last['close']}")
     except Exception as e:
         print(f"Market data problem  : {e}")
     if s.anthropic_api_key:

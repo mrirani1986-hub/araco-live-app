@@ -93,3 +93,23 @@ def test_different_counts_give_the_same_recent_candles(provider):
     a = provider.get_candles("XAUUSD", "H1", 100)
     b = provider.get_candles("XAUUSD", "H1", 300).tail(100).reset_index(drop=True)
     assert a.equals(b)
+
+
+def test_mt5_no_live_quote_uses_last_close_never_zero():
+    """Weekend / fresh symbol: MT5 returns bid=ask=0. We must not hand 0 to the AI."""
+    m = fake_mt5()
+    m.TIMEFRAME_M1 = 1
+    m.symbol_info_tick = lambda s: SimpleNamespace(bid=0.0, ask=0.0, time=0)
+    p = MT5Provider(symbol_suffix=".m", module=m)
+    price = p.get_price("XAUUSD")
+    assert price["bid"] == 2660.0 and price["market_open"] is False   # last rate's close
+    assert "LAST CLOSE" in price["note"]
+
+
+def test_mt5_no_quote_and_no_history_is_an_error():
+    m = fake_mt5()
+    m.TIMEFRAME_M1 = 1
+    m.symbol_info_tick = lambda s: None
+    m.copy_rates_from_pos = lambda s, tf, start, n: None
+    with pytest.raises(MarketDataError, match="no candle history"):
+        MT5Provider(symbol_suffix=".m", module=m).get_price("XAUUSD")
