@@ -14,20 +14,21 @@ $branch = 'ccr-f3720eb0-bwhk6p'
 $dest   = 'C:\TradeMate\trademate'
 
 Write-Host "Finding TradeMate files..." -ForegroundColor Cyan
-$root = Invoke-RestMethod -UseBasicParsing "https://api.github.com/repos/$repo/git/trees/$branch"
-$sub  = $root.tree | Where-Object { $_.path -eq 'trademate' -and $_.type -eq 'tree' }
-if (-not $sub) { throw "trademate folder not found on branch $branch" }
-$tree  = Invoke-RestMethod -UseBasicParsing "https://api.github.com/repos/$repo/git/trees/$($sub.sha)?recursive=1"
-$files = @($tree.tree | Where-Object { $_.type -eq 'blob' })
+# files.txt lists every file of TradeMate (kept up to date in the project).
+# Downloaded from raw.githubusercontent.com - no API, so no hourly limit.
+$base  = "https://raw.githubusercontent.com/$repo/$branch/trademate"
+$list  = (Invoke-WebRequest -UseBasicParsing "$base/files.txt").Content
+$files = @($list -split "`r?`n" | Where-Object { $_.Trim() -ne '' })
+if ($files.Count -lt 10) { throw "File list looks wrong ($($files.Count) entries)" }
 
 $i = 0
 foreach ($f in $files) {
     $i++
-    $out = Join-Path $dest ($f.path -replace '/', '\')
+    $f = $f.Trim()
+    $out = Join-Path $dest ($f -replace '/', '\')
     New-Item -ItemType Directory -Force -Path (Split-Path $out) | Out-Null
-    Invoke-WebRequest -UseBasicParsing -OutFile $out `
-        -Uri "https://raw.githubusercontent.com/$repo/$branch/trademate/$($f.path)"
-    Write-Host ("[{0}/{1}] {2}" -f $i, $files.Count, $f.path)
+    Invoke-WebRequest -UseBasicParsing -OutFile $out -Uri "$base/$f"
+    Write-Host ("[{0}/{1}] {2}" -f $i, $files.Count, $f)
 }
 
 Write-Host ""
