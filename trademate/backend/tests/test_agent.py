@@ -67,7 +67,7 @@ def test_full_turn_runs_tools_and_saves_history(db, provider, settings):
     # Strong model goes through the beta endpoint with automatic safety fallback
     first = fake.calls[0]
     assert first["beta"] and first["fallbacks"] == "default"
-    assert first["system"] == SYSTEM_PROMPT and first["tools"] == AGENT_VERSIONS[2][0]
+    assert first["system"] == SYSTEM_PROMPT and first["tools"] == AGENT_VERSIONS[CURRENT_AGENT_VERSION][0]
     assert first["cache_control"] == {"type": "ephemeral"}
     # Both tool results are sent back together in ONE user message
     results_msg = fake.calls[1]["messages"][-1]

@@ -93,6 +93,81 @@
       </form>
     </main>
 
+    <!-- Journal tab (Phase 3) -->
+    <main id="tab-journal" class="tab" hidden>
+      <div class="scroll">
+        <div class="seg" role="tablist" id="period-seg">
+          <button type="button" data-period="week" data-i18n="p_week"></button>
+          <button type="button" data-period="month" data-i18n="p_month"></button>
+          <button type="button" data-period="all" class="active" data-i18n="p_all"></button>
+        </div>
+
+        <section class="card">
+          <div id="j-stats" class="stats six"></div>
+          <p class="muted small" id="j-stats-note"></p>
+        </section>
+
+        <section class="card">
+          <h3 data-i18n="equity_curve"></h3>
+          <div class="chart" id="j-chart"></div>
+          <div class="tooltip" id="j-tip" hidden></div>
+        </section>
+
+        <section class="card">
+          <h3 data-i18n="by_setup"></h3>
+          <div id="j-setups"></div>
+        </section>
+
+        <section class="card">
+          <h3 data-i18n="weekly_review"></h3>
+          <label class="check"><input type="checkbox" id="j-auto"> <span data-i18n="review_auto"></span></label>
+          <div id="j-review" class="review"></div>
+          <button class="btn primary" type="button" id="btn-review" data-i18n="review_now"></button>
+        </section>
+
+        <section class="card">
+          <details id="j-form-wrap">
+            <summary><h3 class="inline" id="j-form-title" data-i18n="log_trade"></h3></summary>
+            <form id="j-form" class="grid">
+              <label><span data-i18n="symbol"></span><input name="symbol" list="symbol-list" value="XAUUSD" required></label>
+              <label><span data-i18n="direction"></span>
+                <select name="direction"><option value="buy" data-i18n="buy"></option><option value="sell" data-i18n="sell"></option></select></label>
+              <label><span data-i18n="entry"></span><input name="entry" type="number" step="any" inputmode="decimal" required></label>
+              <label><span data-i18n="stop_loss"></span><input name="stop_loss" type="number" step="any" inputmode="decimal"></label>
+              <label><span data-i18n="take_profit"></span><input name="take_profit" type="number" step="any" inputmode="decimal"></label>
+              <label><span data-i18n="lots"></span><input name="lots" type="number" step="any" inputmode="decimal"></label>
+              <label><span data-i18n="exit_price"></span><input name="exit_price" type="number" step="any" inputmode="decimal"></label>
+              <label><span data-i18n="pnl_opt"></span><input name="pnl_money" type="number" step="any" inputmode="decimal"></label>
+              <label><span data-i18n="opened_at"></span><input name="opened_at" type="datetime-local"></label>
+              <label><span data-i18n="closed_at"></span><input name="closed_at" type="datetime-local"></label>
+              <label class="span2"><span data-i18n="setup"></span><select name="setup" id="j-setup-select"></select></label>
+              <label class="span2"><span data-i18n="notes"></span><textarea name="notes" rows="3" dir="auto"></textarea></label>
+              <label class="span2"><span data-i18n="screenshot"></span><input name="screenshot" type="file" accept="image/*"></label>
+              <label class="check span2" id="j-remove-shot" hidden><input type="checkbox" name="remove_screenshot" value="1"> <span data-i18n="remove_shot"></span></label>
+              <p class="muted small span2" data-i18n="open_hint"></p>
+              <button class="btn primary" type="submit" data-i18n="save"></button>
+              <button class="btn" type="button" id="j-cancel" data-i18n="cancel"></button>
+            </form>
+            <p class="small" id="j-msg"></p>
+          </details>
+        </section>
+
+        <section class="card">
+          <h3><span data-i18n="trades"></span> <span class="count" id="j-count"></span></h3>
+          <ul class="trade-list" id="j-trades"></ul>
+        </section>
+
+        <section class="card">
+          <details>
+            <summary><h3 class="inline" data-i18n="setup_list"></h3></summary>
+            <p class="muted small" data-i18n="setup_list_hint"></p>
+            <textarea id="j-setups-edit" rows="6" dir="auto"></textarea>
+            <button class="btn" type="button" id="btn-setups-save" data-i18n="save"></button>
+          </details>
+        </section>
+      </div>
+    </main>
+
     <!-- Alerts tab (Phase 2) -->
     <main id="tab-alerts" class="tab" hidden>
       <div class="scroll">
@@ -244,6 +319,8 @@
     <nav class="tabbar">
       <button type="button" data-tab="chat" class="active">
         <svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/></svg><span data-i18n="tab_chat"></span></button>
+      <button type="button" data-tab="journal">
+        <svg viewBox="0 0 24 24"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11M9 8h6"/></svg><span data-i18n="tab_journal"></span></button>
       <button type="button" data-tab="alerts">
         <svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21a2 2 0 0 0 4 0"/></svg><span data-i18n="tab_alerts"></span></button>
       <button type="button" data-tab="market">

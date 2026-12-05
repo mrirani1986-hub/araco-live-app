@@ -4,6 +4,7 @@ function (what actually runs). Every call is written to the audit log.
 
 Phase 1 tools: get_price, get_candles, compute_indicators, calc_position_size.
 Phase 2 adds:  create_alert, list_alerts.
+Phase 3 adds:  journal_add, journal_stats.
 Later phases add journal, account/positions and order tools.
 
 The tool list (and system prompt) must stay the same for the whole life of a
@@ -17,7 +18,7 @@ import json
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from .. import alerts, audit, indicators, risk
+from .. import alerts, audit, indicators, journal, risk
 from ..config import Settings
 from ..db import Database
 from ..market import MarketDataError, MarketDataProvider, TIMEFRAMES, normalize_timeframe
@@ -120,18 +121,49 @@ ALERT_TOOLS: list[dict] = [
     },
 ]
 
+JOURNAL_TOOLS: list[dict] = [
+    {
+        "name": "journal_add",
+        "description": "Log a trade in the user's trade journal. Call ONLY after the user confirmed "
+                       "the details. Leave exit_price out for a trade that is still open. Times are "
+                       "'YYYY-MM-DD HH:MM' (default: now).",
+        "input_schema": _schema({
+            "symbol": _SYMBOL,
+            "direction": {"type": "string", "enum": ["buy", "sell"]},
+            "entry": {"type": "number"},
+            "stop_loss": {"type": "number", "description": "Needed to compute R."},
+            "take_profit": {"type": "number"},
+            "exit_price": {"type": "number", "description": "Omit if the trade is still open."},
+            "lots": {"type": "number"},
+            "setup": {"type": "string", "description": "Setup name from the user's list."},
+            "notes": {"type": "string"},
+            "opened_at": {"type": "string"},
+            "closed_at": {"type": "string"},
+            "pnl_money": {"type": "number", "description": "Real P&L incl. costs, if the user gave it."},
+        }, ["symbol", "direction", "entry"]),
+    },
+    {
+        "name": "journal_stats",
+        "description": "The user's journal statistics, computed in code: win rate, average and total R, "
+                       "P&L, profit factor, max drawdown, losing streak, results by setup, symbol, "
+                       "weekday and hour.",
+        "input_schema": _schema({"period": {"type": "string", "enum": list(journal.PERIODS)}}, ["period"]),
+    },
+]
+
 # Strict mode: Claude's tool inputs always match these schemas exactly.
-for _t in TOOL_DEFINITIONS + ALERT_TOOLS:
+for _t in TOOL_DEFINITIONS + ALERT_TOOLS + JOURNAL_TOOLS:
     _t["strict"] = True
 
 # Each version = (tools, system prompt). Never edit an existing version.
-from .prompts import SYSTEM_PROMPT_V1, SYSTEM_PROMPT_V2  # noqa: E402
+from .prompts import SYSTEM_PROMPT_V1, SYSTEM_PROMPT_V2, SYSTEM_PROMPT_V3  # noqa: E402
 
 AGENT_VERSIONS: dict[int, tuple[list[dict], str]] = {
     1: (TOOL_DEFINITIONS, SYSTEM_PROMPT_V1),
     2: (TOOL_DEFINITIONS + ALERT_TOOLS, SYSTEM_PROMPT_V2),
+    3: (TOOL_DEFINITIONS + ALERT_TOOLS + JOURNAL_TOOLS, SYSTEM_PROMPT_V3),
 }
-CURRENT_AGENT_VERSION = 2
+CURRENT_AGENT_VERSION = 3
 
 
 # --- risk defaults (editable in Settings) ------------------------------------------
@@ -214,6 +246,18 @@ def t_list_alerts(ctx: ToolContext, inp: dict) -> dict:
             "recently_triggered": [slim(a) for a in data["triggered"][:10]]}
 
 
+def t_journal_add(ctx: ToolContext, inp: dict) -> dict:
+    t = journal.add(ctx.db, ctx.provider, inp, source="agent")
+    return {"logged": True, "id": t["id"], "status": t["status"], "r_multiple": t["r_multiple"],
+            "pnl": t["pnl"], "risk_money": t["risk_money"]}
+
+
+def t_journal_stats(ctx: ToolContext, inp: dict) -> dict:
+    s = journal.period_stats(ctx.db, inp.get("period", "all"))
+    s.pop("equity_curve", None)
+    return s
+
+
 TOOL_FUNCTIONS: dict[str, Callable[[ToolContext, dict], dict]] = {
     "get_price": t_get_price,
     "get_candles": t_get_candles,
@@ -221,6 +265,8 @@ TOOL_FUNCTIONS: dict[str, Callable[[ToolContext, dict], dict]] = {
     "calc_position_size": t_calc_position_size,
     "create_alert": t_create_alert,
     "list_alerts": t_list_alerts,
+    "journal_add": t_journal_add,
+    "journal_stats": t_journal_stats,
 }
 
 
@@ -234,7 +280,7 @@ def run_tool(ctx: ToolContext, name: str, inp: dict[str, Any]) -> tuple[str, boo
             raise ToolInputError("'symbol' is empty")
         output = fn(ctx, inp)
         ok = True
-    except (MarketDataError, ToolInputError, risk.RiskError, alerts.AlertError, ValueError, KeyError) as e:
+    except (MarketDataError, ToolInputError, risk.RiskError, alerts.AlertError, journal.JournalError, ValueError, KeyError) as e:
         output, ok = {"error": str(e)}, False
     except Exception as e:  # unexpected: report it to the model instead of crashing the chat
         output, ok = {"error": f"Internal error in {name}: {type(e).__name__}: {e}"}, False

@@ -85,7 +85,21 @@ warning (for example, the condition is already true), tell the user.
 - Alerts only notify. They never open or close trades.
 """
 
-SYSTEM_PROMPT = SYSTEM_PROMPT_V2  # used by new conversations
+# Version 3 (Phase 3): adds the trade journal.
+SYSTEM_PROMPT_V3 = SYSTEM_PROMPT_V2 + """
+# Trade journal
+- journal_add logs a trade in the user's journal; journal_stats returns their performance \
+statistics (win rate, R, P&L, drawdown, best/worst setups) for a period.
+- Before calling journal_add, show the user the trade you are about to log (symbol, \
+direction, entry, stop-loss, exit, lots, setup) and log it only after they confirm. Ask for \
+anything important that is missing, especially the stop-loss (needed for R).
+- Setup names should match the user's list when possible: Breakout, Pullback, Range bounce, \
+Trend continuation, Reversal.
+- For any question about their results or habits, call journal_stats and use only its \
+numbers. With fewer than about 20 closed trades, say the sample is small.
+"""
+
+SYSTEM_PROMPT = SYSTEM_PROMPT_V3  # used by new conversations
 
 TITLE_PROMPT = (
     "Write a short title (3 to 6 words) for a trading chat that starts with the message "

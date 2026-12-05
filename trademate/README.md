@@ -14,7 +14,7 @@ Your API keys and broker details stay on the PC. The phone only ever sees the ap
 
 ---
 
-## What's in this version (Phases 1 + 2)
+## What's in this version (Phases 1 to 3)
 
 | Feature | Status |
 |---|---|
@@ -29,7 +29,9 @@ Your API keys and broker details stay on the PC. The phone only ever sees the ap
 | Price & indicator alerts (RSI, MACD cross, EMA cross, close vs EMA) | ✅ Phase 2 |
 | Phone notifications (Web Push) + Telegram backup | ✅ Phase 2 |
 | Ask the AI to set alerts for you ("نبهني إذا وصل الذهب 2700") | ✅ Phase 2 |
-| Trade journal + stats | Phase 3 |
+| Trade journal with screenshots, R and P&L computed for you | ✅ Phase 3 |
+| Stats: win rate, average R, profit factor, max drawdown, best/worst setups, equity curve | ✅ Phase 3 |
+| Weekly review written by the AI (automatic every Sunday) | ✅ Phase 3 |
 | Account / positions from MT5 | Phase 4 |
 | Placing orders (with confirmation, demo first) | Phase 5 |
 
@@ -241,7 +243,44 @@ TradeMate can send the alert to Telegram instead.
 4. In the app: **Alerts → Telegram (backup) → Connect Telegram**. You'll get a "✅ connected" message in Telegram.
 5. Choose when to use it: **only if push fails** (default), **always**, or **off**.
 
-## 11. Start TradeMate automatically when the PC starts (optional)
+## 11. Trade journal (Phase 3)
+
+Open the **📒 Journal** tab (الدفتر).
+
+**Log a trade:** tap **Log a trade** and fill in symbol, buy/sell, entry, stop-loss,
+lots, exit, setup, notes and (optionally) a chart screenshot. Then tap **Save**.
+- **Leave the exit empty** while the trade is still open. Tap the trade later to add the exit.
+- **Always enter the stop-loss.** It's needed to measure the trade in **R**.
+- **Real P&L** (optional): type what MT5 shows, including commission and swap, and it
+  replaces the calculated amount.
+- **Or just tell the AI** in a new chat: "سجّل صفقة شراء ذهب دخول 3778 وقف 3747 خروج 3826
+  لوت 0.03 Pullback". It shows you the details first and saves only after you confirm.
+
+**What R means:** R is your result divided by what you risked. Risking $50 and making
+$100 is **+2R**. Losing the full stop is **-1R**. R lets you compare trades of different
+sizes fairly.
+
+**The numbers** (week / month / all):
+
+| Number | Meaning | Good sign |
+|---|---|---|
+| Win rate | % of trades that made money | Depends on your R: 40% is fine if wins are +2R |
+| Avg R (expectancy) | average result per trade | above 0 |
+| Profit factor | money won ÷ money lost | above 1 (1.5+ is solid) |
+| Max drawdown | biggest drop from a high point | as small as possible |
+| By setup | which setups work for *you* | keep the best, reduce the weakest |
+
+Results only become trustworthy after about **20 closed trades**. The app reminds you.
+
+**Weekly review:** every **Sunday at 8 pm** (PC time), the AI reads your week and writes
+what went well, what to fix, which setups to keep, and 1 or 2 focus points. A notification
+tells you when it's ready. You can also tap **Write review now** at any time, and turn the
+automatic review off with the checkbox. Each review costs about $0.05 to $0.10 (free if
+there were no trades).
+
+**Your setup list** is at the bottom of the Journal tab (*Setup list*): one name per line.
+
+## 12. Start TradeMate automatically when the PC starts (optional)
 
 1. Press `Win+R`, type `shell:startup`, press Enter.
 2. Put a **shortcut** to `C:\TradeMate\trademate\start-trademate.bat` in that folder.
@@ -250,7 +289,7 @@ TradeMate can send the alert to Telegram instead.
 
 ---
 
-## 12. How much does the AI cost?
+## 13. How much does the AI cost?
 
 Every answer shows its cost, and **Settings → AI cost** shows today, this month and all time.
 Rough guide:
@@ -261,6 +300,7 @@ Rough guide:
 | **Quick** | Claude Haiku 5.5 | under $0.01 |
 
 - The price check and the lot calculator in the **Market** tab don't use the AI, so they're free.
+- **Journal statistics don't use the AI** (free). Only the weekly review does.
 - **Alerts don't use the AI**, so they're free no matter how many you have. Only asking the AI to create one costs a little.
 - Chart screenshots add a little (the app shrinks them first).
 - Long chats cost more per question, because the AI re-reads the chat. Start a **new chat** (＋) for each new idea.
@@ -276,7 +316,7 @@ re-runs it on a recommended backup model. This is the "fallback" setting in
 
 ---
 
-## 13. Security checklist ✅
+## 14. Security checklist ✅
 
 - [ ] `.env` secrets encrypted (`python -m app.cli encrypt-env`) and `master.key` backed up on a USB stick.
 - [ ] `HOST=127.0.0.1` in `.env`. That way only Tailscale's HTTPS can reach the app.
@@ -291,7 +331,7 @@ re-runs it on a recommended backup model. This is the "fallback" setting in
 
 ---
 
-## 14. Backups
+## 15. Backups
 
 Everything lives in `backend\data\`:
 - `trademate.db`: chats, settings, costs, audit log
@@ -303,7 +343,7 @@ Stop TradeMate and copy the whole `data` folder somewhere safe (USB or cloud) ev
 
 ---
 
-## 15. Problems?
+## 16. Problems?
 
 | Problem | Fix |
 |---|---|
@@ -341,6 +381,8 @@ trademate/
 │   │   ├── indicators.py      RSI, MACD, EMA, ATR, support/resistance (pandas)
 │   │   ├── risk.py            position-size calculator
 │   │   ├── alerts.py          alert conditions + background checker (Phase 2)
+│   │   ├── journal.py         trade journal: R, P&L and statistics (Phase 3)
+│   │   ├── review.py          weekly AI review + Sunday scheduler
 │   │   ├── notifier.py        sends notifications: Web Push, then Telegram
 │   │   ├── webpush.py         Web Push encryption (RFC 8291) + VAPID signing
 │   │   ├── telegram.py        Telegram bot messages

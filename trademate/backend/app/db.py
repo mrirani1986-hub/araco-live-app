@@ -106,6 +106,43 @@ CREATE TABLE IF NOT EXISTS alerts (
     trigger_value REAL
 );
 
+-- Phase 3: trade journal. r_multiple / pnl / risk_money are computed in journal.py.
+CREATE TABLE IF NOT EXISTS journal_trades (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    symbol TEXT NOT NULL,
+    direction TEXT NOT NULL,                     -- buy | sell
+    entry REAL NOT NULL,
+    stop_loss REAL,
+    take_profit REAL,
+    exit_price REAL,
+    lots REAL,
+    opened_at TEXT NOT NULL,                     -- 'YYYY-MM-DD HH:MM', PC local time
+    closed_at TEXT,
+    setup TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    screenshot TEXT,                             -- file in data/uploads
+    pnl_money REAL,                              -- P&L typed by the user (overrides the calculation)
+    status TEXT NOT NULL DEFAULT 'open',         -- open | closed
+    risk_money REAL,
+    r_multiple REAL,
+    pnl REAL,                                    -- final P&L used in statistics
+    source TEXT NOT NULL DEFAULT 'user',         -- user | agent | mt5
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS ix_journal_closed ON journal_trades(closed_at);
+
+CREATE TABLE IF NOT EXISTS weekly_reviews (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    period_start TEXT NOT NULL,
+    period_end TEXT NOT NULL,
+    text TEXT NOT NULL,
+    stats_json TEXT,
+    cost_usd REAL NOT NULL DEFAULT 0,
+    auto INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS push_subscriptions (
     endpoint TEXT PRIMARY KEY,
     keys_json TEXT NOT NULL,

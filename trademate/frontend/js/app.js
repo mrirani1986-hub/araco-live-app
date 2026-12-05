@@ -134,7 +134,7 @@
   $$(".lang-toggle").forEach(b => b.addEventListener("click", toggleLang));
 
   // ---------- tabs ----------
-  const TABS = ["chat", "alerts", "market", "settings"];
+  const TABS = ["chat", "journal", "alerts", "market", "settings"];
   let alertsTimer = null;
   function switchTab(name) {
     if (!TABS.includes(name)) name = "chat";
@@ -144,6 +144,7 @@
     if (name === "settings") loadSettings();
     clearInterval(alertsTimer);
     if (name === "alerts") { loadAlerts(); alertsTimer = setInterval(loadAlerts, 30000); }
+    if (name === "journal") loadJournal();
     if (name !== "chat") $("#top-title").textContent = t("tab_" + name);
     else updateTitle();
   }
@@ -349,6 +350,213 @@
   $("#btn-history").addEventListener("click", openDrawer);
   $(".drawer-bg").addEventListener("click", () => { $("#drawer").hidden = true; });
 
+
+
+  // ---------- journal tab (Phase 3) ----------
+  const J = { period: "all", trades: [], editing: null };
+  const signed = (v, d = 2) => v == null ? "—" : (v > 0 ? "+" : "") + Number(v).toFixed(d);
+  const money = v => v == null ? "—" : (v < 0 ? "-$" : "$") + Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  const polarity = v => v == null || v === 0 ? "" : (v > 0 ? "pos" : "neg");
+
+  $$("#period-seg button").forEach(b => b.addEventListener("click", () => {
+    J.period = b.dataset.period;
+    $$("#period-seg button").forEach(x => x.classList.toggle("active", x === b));
+    loadJournal();
+  }));
+
+  async function loadJournal() {
+    try {
+      const data = await api("/api/journal?period=" + J.period);
+      J.trades = data.trades;
+      renderStats(data.stats);
+      renderChart(data.stats.equity_curve || []);
+      renderSetups(data.stats);
+      renderTrades(data.trades);
+      fillSetups(data.setups);
+      const [reviews, s] = await Promise.all([api("/api/journal-reviews"), api("/api/settings")]);
+      state.settings = s;
+      $("#j-auto").checked = s.weekly_review_enabled;
+      const r = reviews[0];
+      $("#j-review").innerHTML = r
+        ? `<p class="muted small">${esc(r.created_at.slice(0, 16))}${r.auto ? " · auto" : ""} · ${fmtCost(r.cost_usd)}</p>${renderMarkdown(r.text)}`
+        : `<p class="muted small">${t("no_review")}</p>`;
+    } catch (_) { /* handled by api() */ }
+  }
+
+  function renderStats(st) {
+    if (!st.closed_trades) {
+      $("#j-stats").innerHTML = "";
+      $("#j-stats-note").textContent = t("no_trades") + (st.open_trades ? ` (${st.open_trades} ${t("open_trades")})` : "");
+      return;
+    }
+    const tiles = [
+      [t("j_trades"), `${st.closed_trades}`, `${st.wins}W · ${st.losses}L`],
+      [t("win_rate"), `${st.win_rate}%`, ""],
+      [t("avg_r"), signed(st.avg_r), `Σ ${signed(st.total_r, 1)}R`],
+      [t("total_pnl"), money(st.total_pnl), ""],
+      [t("profit_factor"), st.profit_factor ?? "—", ""],
+      [t("max_dd"), st.max_drawdown_r != null ? `-${st.max_drawdown_r}R` : "—", money(st.max_drawdown_money ? -st.max_drawdown_money : null)],
+    ];
+    $("#j-stats").innerHTML = tiles.map(([k, v, sub]) =>
+      `<div><small>${esc(k)}</small><b>${esc(String(v))}</b>${sub ? `<small class="num">${esc(sub)}</small>` : ""}</div>`).join("");
+    $("#j-stats-note").textContent = [st.closed_trades < 20 ? t("small_sample") : "",
+      st.open_trades ? `${t("open_trades")}: ${st.open_trades}` : ""].filter(Boolean).join(" — ");
+  }
+
+  // Equity curve: one series (cumulative R), zero baseline, crosshair + tooltip on hover/touch.
+  function renderChart(curve) {
+    const box = $("#j-chart"), tip = $("#j-tip");
+    tip.hidden = true;
+    if (curve.length < 2) { box.innerHTML = `<p class="muted small">${t("no_trades")}</p>`; return; }
+    const W = Math.max(280, box.clientWidth), H = 170, L = 40, R = 12, T = 12, B = 24;
+    const pts = [{ cum_r: 0, date: "", symbol: "" }, ...curve];
+    const ys = pts.map(p => p.cum_r);
+    let lo = Math.min(0, ...ys), hi = Math.max(0, ...ys);
+    if (hi === lo) hi = lo + 1;
+    const pad = (hi - lo) * 0.1; lo -= pad; hi += pad;
+    const x = i => L + (W - L - R) * i / (pts.length - 1);
+    const y = v => T + (H - T - B) * (hi - v) / (hi - lo);
+    const path = pts.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.cum_r).toFixed(1)}`).join("");
+    const tick = v => `<text x="${L - 6}" y="${y(v) + 4}" class="ax" text-anchor="end">${signed(v, 1)}</text>`;
+    const markers = pts.length <= 40 ? pts.slice(1).map((p, i) =>
+      `<circle cx="${x(i + 1)}" cy="${y(p.cum_r)}" r="4" class="mk"/>`).join("") : "";
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="${esc(t("equity_curve"))}">
+      <line x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" class="zero"/>
+      ${tick(Math.max(...ys))}${Math.min(...ys) < 0 ? tick(Math.min(...ys)) : ""}${tick(0)}
+      <text x="${L}" y="${H - 6}" class="ax" text-anchor="start">${esc(curve[0].date.slice(5, 10))}</text>
+      <text x="${W - R}" y="${H - 6}" class="ax" text-anchor="end">${esc(curve[curve.length - 1].date.slice(5, 10))}</text>
+      <path d="${path}" class="line"/>${markers}
+      <line class="cross" y1="${T}" y2="${H - B}" x1="-10" x2="-10"/>
+      <rect x="${L}" y="0" width="${W - L - R}" height="${H}" fill="transparent" stroke="none" class="hit"/>
+    </svg>`;
+    const svg = $("svg", box), cross = $(".cross", box);
+    const move = ev => {
+      const rect = svg.getBoundingClientRect();
+      const px = (ev.clientX - rect.left) * W / rect.width;
+      const i = Math.max(1, Math.min(pts.length - 1, Math.round((px - L) / ((W - L - R) / (pts.length - 1)))));
+      const p = pts[i];
+      cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i));
+      tip.hidden = false;
+      tip.textContent = "";
+      const l1 = document.createElement("div"); l1.textContent = `${p.date} · ${p.symbol}`;
+      const l2 = document.createElement("b"); l2.textContent = `${signed(p.cum_r)}R`;
+      const l3 = document.createElement("div"); l3.textContent = money(p.cum_pnl);
+      tip.append(l1, l2, l3);
+      const left = Math.min(rect.width - 150, Math.max(0, x(i) * rect.width / W - 70));
+      tip.style.left = left + "px";
+    };
+    svg.addEventListener("pointermove", move);
+    svg.addEventListener("pointerdown", move);
+    svg.addEventListener("pointerleave", () => { tip.hidden = true; cross.setAttribute("x1", -10); cross.setAttribute("x2", -10); });
+  }
+
+  function renderSetups(st) {
+    const rows = st.by_setup || [];
+    if (!rows.length) { $("#j-setups").innerHTML = `<p class="muted small">${t("no_trades")}</p>`; return; }
+    $("#j-setups").innerHTML = `<div class="table-wrap"><table class="setup-table">
+      <thead><tr><th>${t("setup")}</th><th>#</th><th>${t("win_rate")}</th><th>${t("avg_r")}</th><th>ΣR</th></tr></thead>
+      <tbody>${rows.map(g => `<tr><td dir="auto">${esc(g.name === "—" ? t("no_setup") : g.name)}
+        ${g.name === st.best_setup ? ` <span class="badge ok">${t("best")}</span>` : ""}
+        ${g.name === st.worst_setup ? ` <span class="badge bad">${t("worst")}</span>` : ""}</td>
+        <td>${g.trades}</td><td>${g.win_rate}%</td>
+        <td class="${polarity(g.avg_r)}">${signed(g.avg_r)}</td><td class="${polarity(g.total_r)}">${signed(g.total_r, 1)}</td></tr>`).join("")}
+      </tbody></table></div>`;
+  }
+
+  function renderTrades(trades) {
+    const ul = $("#j-trades"); ul.innerHTML = "";
+    $("#j-count").textContent = trades.length ? `(${trades.length})` : "";
+    if (!trades.length) { ul.innerHTML = `<li class="muted">${t("no_trades")}</li>`; return; }
+    trades.forEach(tr => {
+      const li = document.createElement("li");
+      const r = tr.r_multiple;
+      li.innerHTML = `<button type="button" class="trade">
+          ${tr.screenshot ? `<img alt="" src="/api/uploads/${encodeURIComponent(tr.screenshot)}">` : ""}
+          <span class="tm">
+            <span class="tt"><b>${esc(tr.symbol)}</b> ${tr.direction === "buy" ? t("buy") : t("sell")}
+              ${tr.setup ? `<span class="chip">${esc(tr.setup)}</span>` : ""}</span>
+            <span class="ts"><bdi dir="ltr">${esc((tr.closed_at || tr.opened_at).slice(0, 16))}</bdi>${tr.status === "open" ? ` · <span class="badge warn">${t("open_label")}</span>` : ""}</span>
+            ${tr.notes ? `<span class="tn" dir="auto">${esc(tr.notes.slice(0, 90))}</span>` : ""}
+          </span>
+          <span class="tr ${polarity(r ?? tr.pnl)}">${r != null ? signed(r) + "R" : ""}<small>${money(tr.pnl)}</small></span>
+        </button>`;
+      $("button", li).addEventListener("click", () => editTrade(tr));
+      ul.appendChild(li);
+    });
+  }
+
+  function fillSetups(list) {
+    const sel = $("#j-setup-select"), cur = sel.value;
+    sel.innerHTML = `<option value="">${t("no_setup")}</option>` + list.map(n => `<option>${esc(n)}</option>`).join("");
+    sel.value = cur;
+    if (document.activeElement !== $("#j-setups-edit")) $("#j-setups-edit").value = list.join("\n");
+  }
+
+  const toLocalInput = v => v ? v.replace(" ", "T") : "";
+  function resetForm() {
+    J.editing = null;
+    const f = $("#j-form"); f.reset();
+    $("#j-form-title").textContent = t("log_trade");
+    $("#j-remove-shot").hidden = true;
+    $("#j-msg").textContent = "";
+  }
+  function editTrade(tr) {
+    J.editing = tr.id;
+    const f = $("#j-form");
+    ["symbol", "direction", "entry", "stop_loss", "take_profit", "lots", "exit_price", "pnl_money", "setup", "notes"]
+      .forEach(k => { f[k].value = tr[k] ?? ""; });
+    f.opened_at.value = toLocalInput(tr.opened_at); f.closed_at.value = toLocalInput(tr.closed_at);
+    $("#j-form-title").textContent = t("edit_trade");
+    $("#j-remove-shot").hidden = !tr.screenshot;
+    $("#j-form-wrap").open = true;
+    $("#j-form-wrap").scrollIntoView({ block: "start" });
+    // delete button lives in the form while editing
+    let del = $("#j-delete");
+    if (!del) {
+      del = document.createElement("button"); del.type = "button"; del.id = "j-delete";
+      del.className = "btn danger span2"; $("#j-form").appendChild(del);
+      del.addEventListener("click", async () => {
+        if (!J.editing || !confirm(t("delete") + "?")) return;
+        await api("/api/journal/" + J.editing, { method: "DELETE" });
+        resetForm(); del.hidden = true; $("#j-form-wrap").open = false; loadJournal();
+      });
+    }
+    del.textContent = t("delete"); del.hidden = false;
+  }
+  $("#j-cancel").addEventListener("click", () => {
+    resetForm(); if ($("#j-delete")) $("#j-delete").hidden = true; $("#j-form-wrap").open = false;
+  });
+
+  $("#j-form").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const f = ev.target, msg = $("#j-msg");
+    const form = new FormData(f);
+    const file = f.screenshot.files[0];
+    form.delete("screenshot");
+    if (file) { try { form.append("screenshot", await compressImage(file), "chart.jpg"); } catch (_) { form.append("screenshot", file); } }
+    if (!f.remove_screenshot.checked) form.delete("remove_screenshot");
+    try {
+      await api(J.editing ? "/api/journal/" + J.editing : "/api/journal", { method: "POST", form });
+      msg.className = "ok small"; msg.textContent = t("trade_saved");
+      resetForm(); if ($("#j-delete")) $("#j-delete").hidden = true;
+      $("#j-form-wrap").open = false;
+      loadJournal();
+    } catch (e) { msg.className = "error"; msg.textContent = e.message; }
+  });
+
+  $("#btn-review").addEventListener("click", async () => {
+    const b = $("#btn-review"); b.disabled = true; b.textContent = t("review_writing");
+    try { await api("/api/journal-reviews", { method: "POST" }); loadJournal(); }
+    catch (e) { toast(e.message, 6000); }
+    finally { b.disabled = false; b.textContent = t("review_now"); }
+  });
+  $("#j-auto").addEventListener("change", ev =>
+    api("/api/settings", { method: "PUT", json: { weekly_review_enabled: ev.target.checked } }).catch(e => toast(e.message)));
+  $("#btn-setups-save").addEventListener("click", async () => {
+    const list = $("#j-setups-edit").value.split("\n").map(x => x.trim()).filter(Boolean);
+    try { const r = await api("/api/journal-setups", { method: "PUT", json: { setups: list } }); fillSetups(r.setups); toast(t("saved")); }
+    catch (e) { toast(e.message); }
+  });
 
   // ---------- alerts tab (Phase 2) ----------
   function showKindFields() {

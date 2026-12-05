@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from . import alerts, audit, auth, costs, telegram
+from . import alerts, audit, auth, costs, journal, review, telegram
 from .agent.loop import Agent, AgentError, friendly_api_error, user_content
 from .agent.tools import (CURRENT_AGENT_VERSION, ToolContext, risk_settings, t_calc_position_size,
                           t_get_price)
@@ -102,9 +102,14 @@ class Unsubscribe(BaseModel):
     endpoint: str = Field(max_length=1000)
 
 
+class SetupsBody(BaseModel):
+    setups: list[str] = Field(max_length=40)
+
+
 class SettingsBody(BaseModel):
     language: str | None = None
     telegram_mode: str | None = None
+    weekly_review_enabled: bool | None = None
     paper_balance: float | None = Field(default=None, gt=0)
     default_risk_percent: float | None = Field(default=None, gt=0, le=10)
     max_risk_percent: float | None = Field(default=None, gt=0, le=10)
@@ -125,13 +130,16 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
     agent = Agent(db, client, settings, provider) if client else None
     notifier = Notifier(db, settings, http)
     checker = alerts.AlertChecker(db, provider, notifier, settings.alert_check_seconds)
+    scheduler = review.ReviewScheduler(db, client, settings, notifier)
 
     @asynccontextmanager
     async def lifespan(_app):
         if run_background:
             checker.start()
+            scheduler.start()
         yield
         checker.stop()
+        scheduler.stop()
 
     app = FastAPI(title="TradeMate", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.db, app.state.settings, app.state.provider = db, settings, provider
@@ -167,6 +175,21 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
         if state == "ok":
             return token
         raise HTTPException(401, detail="locked" if state == "locked" else "login")
+
+    async def save_upload(image: UploadFile | None) -> tuple[str | None, str | None]:
+        """Check and store an uploaded picture. Returns (file name, media type)."""
+        if image is None:
+            return None, None
+        data = await image.read(MAX_UPLOAD_BYTES + 1)
+        if len(data) > MAX_UPLOAD_BYTES:
+            raise HTTPException(413, "Image too large (max 5 MB).")
+        kind = sniff_image(data)
+        if not kind:
+            raise HTTPException(400, "Only JPEG, PNG, WebP or GIF images are supported.")
+        media_type, ext = kind
+        name = f"{pysecrets.token_hex(12)}.{ext}"
+        (settings.uploads_dir / name).write_bytes(data)
+        return name, media_type
 
     def tool_ctx(conversation_id: int | None = None) -> ToolContext:
         return ToolContext(db, provider, settings, conversation_id)
@@ -260,17 +283,7 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
         if not text.strip() and image is None:
             raise HTTPException(400, "Write a message or attach a chart.")
 
-        image_file = media_type = None
-        if image is not None:
-            data = await image.read(MAX_UPLOAD_BYTES + 1)
-            if len(data) > MAX_UPLOAD_BYTES:
-                raise HTTPException(413, "Image too large (max 5 MB).")
-            kind = sniff_image(data)
-            if not kind:
-                raise HTTPException(400, "Only JPEG, PNG, WebP or GIF images are supported.")
-            media_type, ext = kind
-            image_file = f"{pysecrets.token_hex(12)}.{ext}"
-            (settings.uploads_dir / image_file).write_bytes(data)
+        image_file, media_type = await save_upload(image)
 
         cid = conversation_id
         if cid is None or not db.one("SELECT 1 AS x FROM conversations WHERE id = ?", (cid,)):
@@ -345,6 +358,7 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
             "market": provider.status(),
             "usage": costs.summary(db),
             "execution_enabled": False,  # Phase 5
+            "weekly_review_enabled": db.get_setting("weekly_review_enabled", True),
             "notifications": {"push_devices": notifier.subscription_count(),
                               "telegram": notifier.telegram_status(),
                               "alert_check_seconds": settings.alert_check_seconds},
@@ -432,6 +446,76 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
             return notifier.connect_telegram()
         except telegram.TelegramError as e:
             raise HTTPException(400, str(e))
+
+    # --- trade journal (Phase 3) -------------------------------------------------------------
+    JOURNAL_FORM = ("symbol", "direction", "entry", "stop_loss", "take_profit", "exit_price", "lots",
+                    "opened_at", "closed_at", "setup", "notes", "pnl_money")
+
+    async def journal_form(request: Request) -> tuple[dict, UploadFile | None, bool]:
+        form = await request.form()
+        raw = {k: form.get(k) for k in JOURNAL_FORM if k in form}
+        shot = form.get("screenshot")
+        shot = shot if hasattr(shot, "read") and getattr(shot, "filename", "") else None
+        return raw, shot, form.get("remove_screenshot") == "1"
+
+    @app.get("/api/journal")
+    def journal_list(period: str = "all", _: str = Depends(require_user)):
+        try:
+            return {"trades": journal.list_trades(db, period), "stats": journal.period_stats(db, period),
+                    "setups": journal.setups(db)}
+        except journal.JournalError as e:
+            raise HTTPException(400, str(e))
+
+    @app.post("/api/journal")
+    async def journal_create(request: Request, _: str = Depends(require_user)):
+        raw, shot, _rm = await journal_form(request)
+        raw["screenshot"], _mt = await save_upload(shot)
+        try:
+            return journal.add(db, provider, raw)
+        except journal.JournalError as e:
+            raise HTTPException(400, str(e))
+
+    @app.post("/api/journal/{trade_id}")
+    async def journal_edit(trade_id: int, request: Request, _: str = Depends(require_user)):
+        raw, shot, remove = await journal_form(request)
+        if shot is not None:
+            raw["screenshot"], _mt = await save_upload(shot)
+        elif remove:
+            raw["screenshot"] = None
+        try:
+            return journal.update(db, provider, trade_id, raw)
+        except journal.JournalError as e:
+            raise HTTPException(400, str(e))
+
+    @app.delete("/api/journal/{trade_id}")
+    def journal_remove(trade_id: int, _: str = Depends(require_user)):
+        journal.delete(db, trade_id)
+        return {"ok": True}
+
+    @app.put("/api/journal-setups")
+    def journal_setups(body: SetupsBody, _: str = Depends(require_user)):
+        names = []
+        for n in body.setups:
+            n = n.strip()[:60]
+            if n and n not in names:
+                names.append(n)
+        if not names:
+            raise HTTPException(400, "Keep at least one setup")
+        db.set_setting("journal_setups", names)
+        return {"setups": names}
+
+    @app.get("/api/journal-reviews")
+    def journal_reviews(_: str = Depends(require_user)):
+        return review.recent(db)
+
+    @app.post("/api/journal-reviews")
+    async def journal_review_now(_: str = Depends(require_user)):
+        try:
+            return await run_in_threadpool(review.generate, db, client, settings)
+        except anthropic.APIError as e:
+            raise HTTPException(502, friendly_api_error(e))
+        except RuntimeError as e:
+            raise HTTPException(422, str(e))
 
     @app.get("/api/usage")
     def usage(_: str = Depends(require_user)):
