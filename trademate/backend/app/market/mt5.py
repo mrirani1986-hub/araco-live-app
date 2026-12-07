@@ -24,7 +24,7 @@ from pathlib import Path
 import pandas as pd
 
 from .aliases import canonical
-from .base import MarketDataError, MarketDataProvider, SymbolSpec, normalize_timeframe
+from .base import TIMEFRAMES, MarketDataError, MarketDataProvider, SymbolSpec, normalize_timeframe
 
 try:  # the package only exists on Windows
     import MetaTrader5 as mt5  # type: ignore
@@ -42,7 +42,7 @@ class MT5Provider(MarketDataProvider):
     def __init__(self, login: str = "", password: str = "", server: str = "",
                  path: str = "", symbol_suffix: str = "", module=None,
                  server_offset_hours: float | None = None, state_dir: Path | None = None,
-                 clock=time.time):
+                 clock=time.time, sleep=time.sleep):
         # `module` lets tests pass a fake MetaTrader5 module.
         self.mt5 = module or mt5
         if self.mt5 is None:
@@ -57,6 +57,7 @@ class MT5Provider(MarketDataProvider):
         # MT5 stamps ticks in SERVER time. We learn the offset only from a tick that MOVES
         # while we watch (proof the market is live), round it to 30 min, and remember it.
         self._clock = clock
+        self._sleep = sleep
         self._offset_file = (state_dir / "mt5_server_offset.txt") if state_dir else None
         self._last_tick: dict[str, int] = {}
         self.server_offset: int | None = None
@@ -69,6 +70,7 @@ class MT5Provider(MarketDataProvider):
                 pass
 
     STALE_SECONDS = 600  # a quote older than 10 minutes = market closed (or symbol halted)
+    CANDLE_RETRIES = 3
 
     def _quote_is_live(self, symbol: str, tick_time: int) -> bool | None:
         """True live / False stale / None unknown (offset not learned yet)."""
@@ -206,14 +208,33 @@ class MT5Provider(MarketDataProvider):
         s = self.resolve_symbol(symbol)
         tf = normalize_timeframe(timeframe)
         count = max(10, min(int(count), 2000))
-        with self._lock:
-            rates = self.mt5.copy_rates_from_pos(s, getattr(self.mt5, f"TIMEFRAME_{tf}"), 0, count)
-        if rates is None or len(rates) == 0:
-            raise MarketDataError(f"No candles for {s} {tf} ({self.mt5.last_error()}).")
+        tf_seconds = TIMEFRAMES[tf] * 60
+        stale_note = None
+        # MT5 downloads history per timeframe ON DEMAND: the first request can return old
+        # cached candles while the download runs. Compare the last candle with the latest
+        # tick (same server clock) and retry a few times before giving up.
+        for attempt in range(self.CANDLE_RETRIES + 1):
+            with self._lock:
+                rates = self.mt5.copy_rates_from_pos(s, getattr(self.mt5, f"TIMEFRAME_{tf}"), 0, count)
+                tick = self.mt5.symbol_info_tick(s)
+            if rates is None or len(rates) == 0:
+                raise MarketDataError(f"No candles for {s} {tf} ({self.mt5.last_error()}).")
+            last_bar = int(rates[-1]["time"])
+            if tick is None or not tick.time or last_bar + 2 * tf_seconds >= int(tick.time):
+                stale_note = None
+                break
+            stale_note = (f"{tf} candles may be OUTDATED: the last candle is from {_fmt_time(last_bar)[:16]} "
+                          f"but the latest price is from {_fmt_time(int(tick.time))[:16]} (server time). "
+                          f"Open a {s} {tf} chart in MT5 to download the history.")
+            if attempt < self.CANDLE_RETRIES:
+                self._sleep(0.5 * (attempt + 1))
         df = pd.DataFrame(rates)
         df["time"] = pd.to_datetime(df["time"], unit="s", utc=True)
         df = df.rename(columns={"tick_volume": "volume"})
-        return df[["time", "open", "high", "low", "close", "volume"]].reset_index(drop=True)
+        out = df[["time", "open", "high", "low", "close", "volume"]].reset_index(drop=True)
+        if stale_note:
+            out.attrs["warning"] = stale_note
+        return out
 
     # --- account (Phase 4, read-only) -------------------------------------------------------
     supports_account = True

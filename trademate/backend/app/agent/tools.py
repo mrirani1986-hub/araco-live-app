@@ -259,16 +259,22 @@ def t_get_candles(ctx: ToolContext, inp: dict) -> dict:
     symbol = ctx.provider.resolve_symbol(inp["symbol"])
     rows = [[t.strftime("%Y-%m-%d %H:%M"), o, h, l, c]
             for t, o, h, l, c in zip(df["time"], df["open"], df["high"], df["low"], df["close"])]
-    return {"symbol": symbol, "timeframe": tf, "columns": ["time", "open", "high", "low", "close"],
-            "candles": rows, "source": ctx.source}
+    out = {"symbol": symbol, "timeframe": tf, "columns": ["time", "open", "high", "low", "close"],
+           "candles": rows, "source": ctx.source}
+    if df.attrs.get("warning"):
+        out["warning"] = df.attrs["warning"]
+    return out
 
 
 def t_compute_indicators(ctx: ToolContext, inp: dict) -> dict:
     tf = normalize_timeframe(inp["timeframe"])
     spec = ctx.provider.symbol_spec(inp["symbol"])
     df = ctx.provider.get_candles(spec.symbol, tf, 300)
-    return {"symbol": spec.symbol, "timeframe": tf, **indicators.compute_all(df, spec.digits),
-            "source": ctx.source}
+    out = {"symbol": spec.symbol, "timeframe": tf, **indicators.compute_all(df, spec.digits),
+           "source": ctx.source}
+    if df.attrs.get("warning"):  # the AI must mention it (data rules in the system prompt)
+        out["warning"] = df.attrs["warning"]
+    return out
 
 
 def t_calc_position_size(ctx: ToolContext, inp: dict) -> dict:
