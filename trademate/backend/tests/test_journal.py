@@ -185,3 +185,16 @@ def test_journal_api(logged_in_client):
     assert c.put("/api/settings", json={"weekly_review_enabled": False}).status_code == 200
     assert c.get("/api/settings").json()["weekly_review_enabled"] is False
     assert c.delete(f"/api/journal/{t['id']}").status_code == 200
+
+
+def test_no_setup_is_never_ranked_and_labels_follow_the_sign(db, provider):
+    """Live bug: the 'no setup' row (2 losing trades) was labelled 'best'."""
+    for exit_ in (2640, 2640):
+        trade(db, provider, exit_price=exit_, setup="", closed_at="2026-12-07 15:00", opened_at="2026-12-07 09:00")
+    trade(db, provider, exit_price=2670, setup="Pullback", closed_at="2026-12-07 16:00", opened_at="2026-12-07 09:00")
+    s = journal.period_stats(db, "all")
+    assert s["best_setup"] is None and s["worst_setup"] is None
+    trade(db, provider, exit_price=2640, setup="Breakout", closed_at="2026-12-07 17:00", opened_at="2026-12-07 09:00")
+    trade(db, provider, exit_price=2640, setup="Breakout", closed_at="2026-12-07 18:00", opened_at="2026-12-07 09:00")
+    s = journal.period_stats(db, "all")
+    assert s["best_setup"] is None and s["worst_setup"] == "Breakout"     # only losers ranked

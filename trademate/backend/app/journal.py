@@ -246,7 +246,12 @@ def stats(trades: list[dict]) -> dict:
                       "cum_pnl": round(cum_p, 2)})
 
     by_setup = _group(closed, lambda t: t["setup"])
-    ranked = [g for g in by_setup if g["trades"] >= 2]  # one trade proves nothing
+    # Ranking: named setups with at least 2 trades (one trade proves nothing; "no setup"
+    # is not a setup). "Best" only if it made money, "weakest" only if it lost money.
+    ranked = [g for g in by_setup if g["trades"] >= 2 and g["name"] != "—"]
+    score = lambda g: g["total_r"] if g["total_r"] is not None else g["pnl"]  # noqa: E731
+    best = ranked[0]["name"] if ranked and score(ranked[0]) > 0 else None
+    worst = ranked[-1]["name"] if ranked and score(ranked[-1]) < 0 and ranked[-1]["name"] != best else None
     return {
         **base,
         "wins": len(wins), "losses": len(losses), "breakeven": len(closed) - len(wins) - len(losses),
@@ -264,8 +269,8 @@ def stats(trades: list[dict]) -> dict:
         "worst_trade_r": min(rs) if rs else None,
         "longest_losing_streak": best_streak,
         "by_setup": by_setup,
-        "best_setup": ranked[0]["name"] if ranked else None,
-        "worst_setup": ranked[-1]["name"] if len(ranked) > 1 else None,
+        "best_setup": best,
+        "worst_setup": worst,
         "by_symbol": _group(closed, lambda t: t["symbol"]),
         "by_weekday": _group(closed, lambda t: WEEKDAYS[datetime.strptime(t["opened_at"], TIME_FMT).weekday()]),
         "by_hour": _group(closed, lambda t: t["opened_at"][11:13] + ":00"),
