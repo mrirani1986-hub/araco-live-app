@@ -196,7 +196,10 @@ ORDER_TOOLS: list[dict] = [
 ]
 
 # Strict mode: Claude's tool inputs always match these schemas exactly.
-for _t in TOOL_DEFINITIONS + ALERT_TOOLS + JOURNAL_TOOLS + ACCOUNT_TOOLS + ORDER_TOOLS:
+# The API allows at most 24 OPTIONAL parameters across all strict tools in one request,
+# so the order tools are not strict - execution.py validates every order input in code.
+STRICT_OPTIONAL_LIMIT = 24
+for _t in TOOL_DEFINITIONS + ALERT_TOOLS + JOURNAL_TOOLS + ACCOUNT_TOOLS:
     _t["strict"] = True
 
 # Each version = (tools, system prompt). Never edit an existing version.

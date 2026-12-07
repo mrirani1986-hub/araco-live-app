@@ -205,3 +205,13 @@ def test_friendly_error_for_no_credit():
                                     response=resp, body=None)
     msg = friendly_api_error(err)
     assert "Add funds" in msg and "Billing" in msg
+
+
+def test_strict_tools_stay_within_the_api_optional_parameter_limit():
+    """The Claude API rejects a request whose strict tools have more than 24 optional
+    parameters in total (found live in Phase 5: 25 -> HTTP 400 on every chat)."""
+    from app.agent.tools import STRICT_OPTIONAL_LIMIT
+    for version, (tools, _) in AGENT_VERSIONS.items():
+        optional = sum(len(set(t["input_schema"]["properties"]) - set(t["input_schema"]["required"]))
+                       for t in tools if t.get("strict"))
+        assert optional <= STRICT_OPTIONAL_LIMIT, f"agent version {version}: {optional} optional strict params"
