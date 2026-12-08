@@ -15,9 +15,10 @@ from typing import Any
 
 import anthropic
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from . import alerts, audit, auth, costs, execution, journal, review, risk_monitor, telegram
@@ -53,20 +54,25 @@ def sniff_image(data: bytes) -> tuple[str, str] | None:
 
 
 # --- request bodies ----------------------------------------------------------------
-class LoginBody(BaseModel):
+class Body(BaseModel):
+    """Base for request bodies: numbers must be real numbers (no NaN / Infinity)."""
+    model_config = ConfigDict(allow_inf_nan=False)
+
+
+class LoginBody(Body):
     password: str = Field(max_length=200)
     pin: str = Field(max_length=12)
 
 
-class PinBody(BaseModel):
+class PinBody(Body):
     pin: str = Field(max_length=12)
 
 
-class NewConversation(BaseModel):
+class NewConversation(Body):
     mode: str = "analysis"
 
 
-class RiskBody(BaseModel):
+class RiskBody(Body):
     symbol: str
     entry: float
     stop_loss: float
@@ -75,7 +81,7 @@ class RiskBody(BaseModel):
     balance: float | None = None
 
 
-class AlertBody(BaseModel):
+class AlertBody(Body):
     symbol: str = Field(max_length=40)
     kind: str
     level: float | None = None
@@ -89,7 +95,7 @@ class AlertBody(BaseModel):
     note: str = Field(default="", max_length=300)
 
 
-class OrderBody(BaseModel):
+class OrderBody(Body):
     symbol: str = Field(max_length=40)
     direction: str
     stop_loss: float | None = None
@@ -99,35 +105,35 @@ class OrderBody(BaseModel):
     reason: str = Field(default="", max_length=500)
 
 
-class ConfirmBody(BaseModel):
+class ConfirmBody(Body):
     pin: str | None = Field(default=None, max_length=12)
 
 
-class ExecutionBody(BaseModel):
+class ExecutionBody(Body):
     enabled: bool | None = None
     allowed_symbols: list[str] | None = Field(default=None, max_length=50)
     pin: str | None = Field(default=None, max_length=12)
 
 
-class PushKeys(BaseModel):
+class PushKeys(Body):
     p256dh: str = Field(max_length=200)
     auth: str = Field(max_length=100)
 
 
-class PushSubscription(BaseModel):
+class PushSubscription(Body):
     endpoint: str = Field(max_length=1000)
     keys: PushKeys
 
 
-class Unsubscribe(BaseModel):
+class Unsubscribe(Body):
     endpoint: str = Field(max_length=1000)
 
 
-class SetupsBody(BaseModel):
+class SetupsBody(Body):
     setups: list[str] = Field(max_length=40)
 
 
-class SettingsBody(BaseModel):
+class SettingsBody(Body):
     language: str | None = None
     telegram_mode: str | None = None
     weekly_review_enabled: bool | None = None
@@ -174,6 +180,15 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
     app = FastAPI(title="TradeMate", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.db, app.state.settings, app.state.provider = db, settings, provider
     app.state.notifier = notifier
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_input(request: Request, exc: RequestValidationError):
+        """422 with field + message only. The rejected value itself is left out: it can be
+        NaN/Infinity (not valid JSON) or something the user shouldn't see echoed back."""
+        problems = [{"field": ".".join(str(x) for x in e.get("loc", ())[1:]), "message": e.get("msg", "")}
+                    for e in exc.errors()]
+        text = "; ".join(f"{p['field']}: {p['message']}" for p in problems) or "Invalid input"
+        return JSONResponse({"detail": text, "errors": problems}, status_code=422)
 
     # --- security headers + CSRF check on every request ---------------------------
     @app.middleware("http")
@@ -568,18 +583,21 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
         return {"added": n}
 
     # --- orders (Phase 5) ------------------------------------------------------------------------
-    def pin_ok(pin: str | None) -> bool:
-        u = db.one("SELECT pin_hash FROM user WHERE id = 1")
-        return bool(pin and u and auth.verify_secret(pin, u["pin_hash"]))
+    def pin_ok(token: str, pin: str | None) -> bool:
+        try:
+            return auth.check_pin(db, token, pin)
+        except auth.AuthError as e:  # 5 wrong PINs: session ended, phone must log in again
+            audit.log(db, "login", "pin_lockout", None, str(e), ok=False)
+            raise HTTPException(401, detail="login")
 
     @app.get("/api/execution")
     async def execution_status(_: str = Depends(require_user)):
         return await run_in_threadpool(execution.status, db, provider, trader, settings)
 
     @app.put("/api/execution")
-    def execution_update(body: ExecutionBody, _: str = Depends(require_user)):
+    def execution_update(body: ExecutionBody, token: str = Depends(require_user)):
         if body.enabled:  # switching trading ON always needs the PIN
-            if not pin_ok(body.pin):
+            if not pin_ok(token, body.pin):
                 audit.log(db, "execution", "enable_refused", None, "wrong PIN", ok=False)
                 raise HTTPException(403, "Wrong PIN - trading stays OFF.")
             if trader is None:
@@ -607,10 +625,10 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
         return t
 
     @app.post("/api/orders/{ticket_id}/confirm")
-    async def order_confirm(ticket_id: int, body: ConfirmBody, _: str = Depends(require_user)):
+    async def order_confirm(ticket_id: int, body: ConfirmBody, token: str = Depends(require_user)):
         try:
             return await run_in_threadpool(execution.confirm, db, provider, trader, settings, notifier,
-                                           ticket_id, pin_ok(body.pin))
+                                           ticket_id, pin_ok(token, body.pin) if body.pin else False)
         except execution.ExecutionError as e:
             raise HTTPException(400, str(e))
 

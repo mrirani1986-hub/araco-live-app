@@ -21,6 +21,8 @@ Everything is written to the audit log.
 """
 from __future__ import annotations
 
+import math
+
 import json
 from datetime import datetime, timedelta, timezone
 
@@ -218,7 +220,10 @@ def propose(db: Database, provider, trader, settings, data: dict, by: str = "use
         if v in (None, ""):
             return None
         try:
-            return float(v)
+            x = float(v)
+            if not math.isfinite(x):  # 'nan' / 'inf' parse as floats but are not numbers
+                raise ExecutionError(f"'{k}' must be a number")
+            return x
         except (TypeError, ValueError):
             raise ExecutionError(f"'{k}' must be a number") from None
     if not data.get("symbol"):

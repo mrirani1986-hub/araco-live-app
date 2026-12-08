@@ -33,11 +33,24 @@ class Notifier:
         return webpush.application_server_key(self.vapid_key)
 
     # --- subscriptions ---------------------------------------------------------------
+    # Browsers' push services. Any other address is refused, so the server can't be made
+    # to send requests to arbitrary hosts (e.g. devices on your home network).
+    PUSH_HOSTS = ("fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com")
+    PUSH_HOST_SUFFIXES = (".notify.windows.com", ".push.apple.com")
+
+    @classmethod
+    def push_host_allowed(cls, endpoint: str) -> bool:
+        from urllib.parse import urlparse
+        u = urlparse(endpoint)
+        host = (u.hostname or "").lower()
+        return (u.scheme == "https" and u.port in (None, 443)
+                and (host in cls.PUSH_HOSTS or host.endswith(cls.PUSH_HOST_SUFFIXES)))
+
     def subscribe(self, sub: dict) -> None:
         endpoint = sub.get("endpoint", "")
         keys = sub.get("keys") or {}
-        if not endpoint.startswith("https://") or not keys.get("p256dh") or not keys.get("auth"):
-            raise ValueError("Invalid push subscription")
+        if not self.push_host_allowed(endpoint) or not keys.get("p256dh") or not keys.get("auth"):
+            raise ValueError("Invalid push subscription (unknown push service)")
         self.db.execute(
             "INSERT INTO push_subscriptions(endpoint, keys_json) VALUES (?, ?) "
             "ON CONFLICT(endpoint) DO UPDATE SET keys_json = excluded.keys_json",
@@ -74,6 +87,9 @@ class Notifier:
         delivered, errors = 0, []
         payload = {"title": title, "body": body, "url": url, "tag": tag}
         for row in self.db.all("SELECT endpoint, keys_json FROM push_subscriptions"):
+            if not self.push_host_allowed(row["endpoint"]):  # saved before the allowlist existed
+                self.unsubscribe(row["endpoint"])
+                continue
             sub = {"endpoint": row["endpoint"], "keys": json.loads(row["keys_json"])}
             try:
                 url_, headers, data = webpush.build_request(sub, payload, self.vapid_key,

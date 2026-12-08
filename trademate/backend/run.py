@@ -12,6 +12,10 @@ from app.main import create_app
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    # The HTTP libraries log every request URL at INFO. Telegram puts the bot TOKEN in the
+    # URL, so keep them quiet (warnings and errors still show).
+    for noisy in ("httpx", "httpx2", "httpcore", "httpcore2"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
     settings = load_settings()
     if settings.host not in ("127.0.0.1", "localhost"):
         print("WARNING: HOST is not 127.0.0.1 - the app is reachable without HTTPS on your network.")

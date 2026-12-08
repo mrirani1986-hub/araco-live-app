@@ -17,6 +17,8 @@ a false alarm. Each alert fires once; you can re-arm it in the Alerts tab.
 """
 from __future__ import annotations
 
+import math
+
 import json
 import logging
 import threading
@@ -52,7 +54,10 @@ def _num(params: dict, key: str, default: Any = None) -> float:
     if v is None:
         raise AlertError(f"'{key}' is required for this alert")
     try:
-        return float(v)
+        x = float(v)
+        if not math.isfinite(x):  # 'nan' / 'inf' parse as floats but are not numbers
+            raise AlertError(f"'{key}' must be a number")
+        return x
     except (TypeError, ValueError):
         raise AlertError(f"'{key}' must be a number") from None
 

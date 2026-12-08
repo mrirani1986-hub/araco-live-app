@@ -157,3 +157,24 @@ def lock(db: Database, token: str | None) -> None:
 def logout(db: Database, token: str | None) -> None:
     if token:
         db.execute("DELETE FROM sessions WHERE token_hash = ?", (_token_hash(token),))
+
+
+def check_pin(db: Database, token: str | None, pin: str | None) -> bool:
+    """Extra PIN prompt inside an unlocked session (turning trading ON, real-account orders).
+    Wrong PINs count toward the same limit as the lock screen: 5 -> the session ends."""
+    if not token or not pin:
+        return False
+    th = _token_hash(token)
+    s = db.one("SELECT pin_failures FROM sessions WHERE token_hash = ?", (th,))
+    user = db.one("SELECT pin_hash FROM user WHERE id = 1")
+    if not s or not user:
+        return False
+    if verify_secret(pin, user["pin_hash"]):
+        db.execute("UPDATE sessions SET pin_failures = 0 WHERE token_hash = ?", (th,))
+        return True
+    failures = s["pin_failures"] + 1
+    if failures >= MAX_PIN_FAILURES:
+        db.execute("DELETE FROM sessions WHERE token_hash = ?", (th,))
+        raise AuthError("Too many wrong PINs. Please log in with your password.")
+    db.execute("UPDATE sessions SET pin_failures = ? WHERE token_hash = ?", (failures, th))
+    return False

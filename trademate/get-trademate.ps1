@@ -1,6 +1,7 @@
 # Downloads (or updates) TradeMate into C:\TradeMate\trademate
 # Run in PowerShell with ONE line:
-#   irm https://raw.githubusercontent.com/mrirani1986-hub/araco-live-app/ccr-f3720eb0-bwhk6p/trademate/get-trademate.ps1 | iex
+#   irm https://raw.githubusercontent.com/mrirani1986-hub/araco-live-app/main/trademate/get-trademate.ps1 | iex
+#   (before the pull request is merged: replace main with ccr-f3720eb0-bwhk6p)
 #
 # Safe to run again later to get updates: it only overwrites program files.
 # Your .env, .venv and data folder (database, keys) are never touched.
@@ -9,15 +10,23 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'   # makes downloads much faster in Windows PowerShell
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$repo   = 'mrirani1986-hub/araco-live-app'
-$branch = 'ccr-f3720eb0-bwhk6p'
-$dest   = 'C:\TradeMate\trademate'
+$repo     = 'mrirani1986-hub/araco-live-app'
+$branches = @('main', 'ccr-f3720eb0-bwhk6p')   # 'main' once the pull request is merged
+$dest     = 'C:\TradeMate\trademate'
 
 Write-Host "Finding TradeMate files..." -ForegroundColor Cyan
 # files.txt lists every file of TradeMate (kept up to date in the project).
 # Downloaded from raw.githubusercontent.com - no API, so no hourly limit.
-$base  = "https://raw.githubusercontent.com/$repo/$branch/trademate"
-$list  = (Invoke-WebRequest -UseBasicParsing "$base/files.txt").Content
+$list = $null
+foreach ($b in $branches) {
+    try {
+        $base = "https://raw.githubusercontent.com/$repo/$b/trademate"
+        $list = (Invoke-WebRequest -UseBasicParsing "$base/files.txt").Content
+        Write-Host "Source: branch '$b'" -ForegroundColor Cyan
+        break
+    } catch { $list = $null }
+}
+if (-not $list) { throw "Could not download the TradeMate file list (internet connection?)" }
 $files = @($list -split "`r?`n" | Where-Object { $_.Trim() -ne '' })
 if ($files.Count -lt 10) { throw "File list looks wrong ($($files.Count) entries)" }
 

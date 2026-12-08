@@ -12,6 +12,8 @@ All numbers are computed here in code - the AI only reads them.
 """
 from __future__ import annotations
 
+import math
+
 from datetime import datetime, timedelta
 
 from . import audit
@@ -43,7 +45,10 @@ def _num(v, name: str, required: bool = False) -> float | None:
             raise JournalError(f"'{name}' is required")
         return None
     try:
-        return float(v)
+        x = float(v)
+        if not math.isfinite(x):  # 'nan' / 'inf' parse as floats but are not numbers
+            raise JournalError(f"'{name}' must be a number")
+        return x
     except (TypeError, ValueError):
         raise JournalError(f"'{name}' must be a number") from None
 

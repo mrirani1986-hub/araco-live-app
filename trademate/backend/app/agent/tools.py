@@ -17,6 +17,8 @@ version it started with.
 """
 from __future__ import annotations
 
+import math
+
 import json
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -243,7 +245,10 @@ def _num(inp: dict, key: str, required: bool = True) -> float | None:
             raise ToolInputError(f"'{key}' is required")
         return None
     try:
-        return float(v)
+        x = float(v)
+        if not math.isfinite(x):  # 'nan' / 'inf' parse as floats but are not numbers
+            raise ToolInputError(f"'{key}' must be a number")
+        return x
     except (TypeError, ValueError):
         raise ToolInputError(f"'{key}' must be a number") from None
 

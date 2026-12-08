@@ -189,3 +189,60 @@ def test_telegram_mode_setting(logged_in_client):
     assert c.put("/api/settings", json={"telegram_mode": "loud"}).status_code == 400
     r = c.post("/api/telegram/connect")
     assert r.status_code == 400 and "TELEGRAM_BOT_TOKEN" in r.json()["detail"]
+
+
+# --- security review (Dec 2026) ----------------------------------------------------------
+def test_trading_pin_guesses_end_the_session(settings):
+    """Guessing the PIN on 'turn trading ON' used to be unlimited."""
+    from app.market.mock import MockAccountProvider
+
+    from .fakes import FakeHttp
+    app = create_app(settings, provider=MockAccountProvider(), client=None, http=FakeHttp())
+    auth.set_credentials(app.state.db, PASSWORD, PIN)
+    c = TestClient(app, base_url="https://testserver")
+    c.headers["x-trademate"] = "1"
+    c.post("/api/login", json={"password": PASSWORD, "pin": PIN})
+    for _ in range(4):
+        assert c.put("/api/execution", json={"enabled": True, "pin": "0000"}).status_code == 403
+    assert c.put("/api/execution", json={"enabled": True, "pin": PIN}).status_code == 200   # resets the count
+    for _ in range(4):
+        c.put("/api/execution", json={"enabled": True, "pin": "0000"})
+    r = c.put("/api/execution", json={"enabled": True, "pin": "0000"})
+    assert r.status_code == 401 and c.get("/api/session").json()["state"] == "none"
+
+
+def test_nan_and_infinity_are_rejected_not_crashing(logged_in_client):
+    c = logged_in_client
+    for body in ('{"symbol":"XAUUSD","entry":NaN,"stop_loss":2600}', '{"symbol":"XAUUSD","entry":2650,"stop_loss":Infinity}'):
+        assert c.post("/api/risk/calc", content=body, headers={"content-type": "application/json"}).status_code == 422
+    r = c.post("/api/journal", data={"symbol": "XAUUSD", "direction": "buy", "entry": "nan"})
+    assert r.status_code == 400 and "must be a number" in r.json()["detail"]
+    r = c.post("/api/alerts", content='{"symbol":"XAUUSD","kind":"price","level":NaN}',
+               headers={"content-type": "application/json"})
+    assert r.status_code == 422
+
+
+def test_push_only_to_real_push_services(logged_in_client):
+    c = logged_in_client
+    keys = {"p256dh": "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM",
+            "auth": "tBHItJI5svbpez7KI4CCXg"}
+    for bad in ("https://192.168.1.1/admin", "https://evil.example/fcm.googleapis.com",
+                "https://fcm.googleapis.com.evil.example/x", "https://fcm.googleapis.com:8443/x",
+                "http://fcm.googleapis.com/x"):
+        assert c.post("/api/push/subscribe", json={"endpoint": bad, "keys": keys}).status_code == 400, bad
+    for good in ("https://fcm.googleapis.com/fcm/send/abc", "https://wns2-par02p.notify.windows.com/w/?token=x",
+                 "https://web.push.apple.com/abc", "https://updates.push.services.mozilla.com/wpush/v2/x"):
+        assert c.post("/api/push/subscribe", json={"endpoint": good, "keys": keys}).status_code == 200, good
+
+
+def test_http_request_urls_are_not_logged():
+    """Telegram puts the bot token in the URL; run.py silences the HTTP libraries' INFO logs."""
+    import logging
+    import runpy
+    import sys
+    from unittest import mock
+    with mock.patch.object(sys, "argv", ["run.py"]), mock.patch("uvicorn.run"), \
+            mock.patch("app.main.create_app"), mock.patch("app.config.load_settings"):
+        runpy.run_path(str(__import__("pathlib").Path(__file__).resolve().parents[1] / "run.py"), run_name="__main__")
+    for name in ("httpx", "httpx2"):
+        assert logging.getLogger(name).getEffectiveLevel() >= logging.WARNING

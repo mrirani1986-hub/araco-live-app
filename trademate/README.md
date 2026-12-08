@@ -67,8 +67,10 @@ administrator"). First download TradeMate into `C:\TradeMate\trademate` with thi
 **one line**:
 
 ```powershell
-irm https://raw.githubusercontent.com/mrirani1986-hub/araco-live-app/ccr-f3720eb0-bwhk6p/trademate/get-trademate.ps1 | iex
+irm https://raw.githubusercontent.com/mrirani1986-hub/araco-live-app/main/trademate/get-trademate.ps1 | iex
 ```
+(If that says *404 Not Found*, the code isn't on `main` yet: use the same line with
+`main` replaced by `ccr-f3720eb0-bwhk6p`.)
 
 It ends with a green **Done**. Run the same line again later to get updates. It never
 touches your `.env`, `.venv` or `data` folder.
