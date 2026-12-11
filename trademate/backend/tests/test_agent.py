@@ -89,7 +89,8 @@ def test_second_turn_replays_history_unchanged(db, provider, settings):
     agent.run_turn(cid, user_content("again", None, None))
     sent = fake.calls[1]["messages"]
     assert sent[:2] == fake.calls[0]["messages"] + [load_history(db, cid)[1]]
-    assert sent[-1]["content"][-1]["text"] == "again"
+    assert sent[-1]["content"][-2]["text"] == "again"
+    assert sent[-1]["content"][-1]["text"].startswith("[context: user's local time")
 
 
 def test_refusal_saves_nothing(db, provider, settings):
@@ -121,13 +122,62 @@ def test_tool_round_limit_forces_final_answer(db, provider, settings, monkeypatc
     assert fake.calls[-1]["tool_choice"] == {"type": "none"}
 
 
-def test_quick_mode_uses_cheap_model_without_beta(db, provider, settings):
+def test_quick_mode_uses_cheap_model(db, provider, settings):
     cid = new_conv(db, model=settings.model_routine, mode="quick")
     fake = FakeClient([text_response("1.08", model=settings.model_routine)])
     Agent(db, fake, settings, provider).run_turn(cid, user_content("eurusd price", None, None))
     call = fake.calls[0]
-    assert not call["beta"] and call["model"] == "claude-haiku-5-5"
-    assert call["output_config"] == {"effort": "low"}
+    assert call["model"] == "claude-haiku-5-5" and call["output_config"] == {"effort": "low"}
+    assert "fallbacks" not in call                                   # server fallback is for the strong model
+    assert call["betas"] == ["context-management-2025-06-27"]         # v6: long-chat trimming
+
+
+def test_context_editing_only_for_v6_conversations(db, provider, settings):
+    from app.agent.loop import CONTEXT_MANAGEMENT
+    v6 = new_conv(db)
+    v5 = new_conv(db, version=5)
+    q5 = new_conv(db, model=settings.model_routine, mode="quick", version=5)
+    fake = FakeClient([text_response("a"), text_response("b"), text_response("c", model=settings.model_routine)])
+    agent = Agent(db, fake, settings, provider)
+    for cid in (v6, v5, q5):
+        agent.run_turn(cid, user_content("hi", None, None))
+    new, old, old_quick = fake.calls
+    assert new["context_management"] == CONTEXT_MANAGEMENT
+    assert new["betas"] == ["server-side-fallback-2026-07-01", "context-management-2025-06-27"]
+    edit = new["context_management"]["edits"][0]
+    assert edit["type"] == "clear_tool_uses_20250919" and edit["keep"] == {"type": "tool_uses", "value": 6}
+    assert "context_management" not in old and old["betas"] == ["server-side-fallback-2026-07-01"]
+    assert not old_quick["beta"] and "context_management" not in old_quick   # v5 keeps its exact request shape
+
+
+def test_progress_events(db, provider, settings):
+    cid = new_conv(db)
+    fake = FakeClient([tool_use_response([("t1", "get_price", {"symbol": "XAUUSD"})]), text_response("done")])
+    events = []
+    Agent(db, fake, settings, provider).run_turn(cid, user_content("x", None, None), on_step=events.append)
+    assert [e["type"] for e in events] == ["thinking", "tool", "thinking"]
+    assert events[1] == {"type": "tool", "name": "get_price", "input": {"symbol": "XAUUSD"}}
+
+
+def test_time_context_in_user_message():
+    from datetime import datetime, timedelta, timezone
+    now = datetime(2026, 12, 11, 9, 30, tzinfo=timezone(timedelta(hours=2)))
+    blocks = user_content("حلل الذهب", None, None, now=now)
+    assert blocks[0]["text"] == "حلل الذهب"
+    assert blocks[1]["text"] == "[context: user's local time Friday 2026-12-11 09:30 (UTC+02:00)]"
+
+
+def test_scan_market(db, provider, settings):
+    ctx = ToolContext(db, provider, settings)
+    out, err = run_tool(ctx, "scan_market", {})
+    data = json.loads(out)
+    assert not err and data["timeframe"] == "H1" and data["source"] == "MOCK"
+    assert [r["symbol"] for r in data["symbols"]] == ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY"]   # allowed list
+    row = data["symbols"][0]
+    assert {"trend", "rsi14", "atr_percent", "nearest_support", "support_atr_away"} <= set(row)
+    out, _ = run_tool(ctx, "scan_market", {"symbols": ["gold", "XAUUSD", "NOPE"], "timeframe": "H4"})
+    rows = json.loads(out)["symbols"]
+    assert [r["symbol"] for r in rows] == ["XAUUSD", "NOPE"] and "error" in rows[1]           # deduped, errors kept
 
 
 def test_image_is_stored_as_reference_and_expanded(db, provider, settings):
@@ -215,3 +265,28 @@ def test_strict_tools_stay_within_the_api_optional_parameter_limit():
         optional = sum(len(set(t["input_schema"]["properties"]) - set(t["input_schema"]["required"]))
                        for t in tools if t.get("strict"))
         assert optional <= STRICT_OPTIONAL_LIMIT, f"agent version {version}: {optional} optional strict params"
+
+
+def test_context_editing_falls_back_if_the_api_rejects_it(db, provider, settings, monkeypatch):
+    import anthropic
+    import httpx
+
+    from app.agent import loop
+    monkeypatch.setattr(loop.Agent, "trimming_ok", True)
+    cid = new_conv(db)
+    fake = FakeClient([text_response("answer"), text_response("second")])
+    real = fake.beta.messages.create
+
+    def picky(**kw):
+        if "context_management" in kw:
+            fake.calls.append({"beta": True, **kw})
+            raise anthropic.BadRequestError("context_management: unknown field", body=None,
+                                            response=httpx.Response(400, request=httpx.Request("POST", "https://x")))
+        return real(**kw)
+    fake.beta.messages.create = picky
+    agent = Agent(db, fake, settings, provider)
+    assert agent.run_turn(cid, user_content("hi", None, None)).text == "answer"
+    assert "context_management" in fake.calls[0] and "context_management" not in fake.calls[1]
+    assert loop.Agent.trimming_ok is False                     # remembered: no second failing call
+    agent.run_turn(cid, user_content("again", None, None))
+    assert "context_management" not in fake.calls[-1] and len(fake.calls) == 3

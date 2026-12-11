@@ -230,6 +230,61 @@
       cost: m.cost_usd, imageUrl: m.image ? "/api/uploads/" + encodeURIComponent(m.image) : null,
     }));
     updateTitle(); updateSubtitle();
+    resumePendingJob();
+  }
+
+  // The answer is produced as a background JOB on the PC. We poll it and show live
+  // progress. The job id is remembered, so a reload / phone sleep resumes the wait.
+  const TOOL_ICONS = { get_price: "💲", get_candles: "🕯️", compute_indicators: "📊", calc_position_size: "⚖️",
+    create_alert: "🔔", list_alerts: "🔔", journal_add: "📒", journal_stats: "📒", get_account: "💼",
+    get_positions: "💼", propose_order: "🎫", execute_order: "🎫", scan_market: "🔎" };
+  function progressHtml(steps) {
+    const tools = (steps || []).filter(s => s.type === "tool");
+    const lines = tools.slice(-6).map(s => {
+      const args = [s.input.symbol, s.input.timeframe, (s.input.symbols || []).slice(0, 4).join(" ")].filter(Boolean).join(" ");
+      return `<div class="step">${TOOL_ICONS[s.name] || "🔧"} ${esc(t("tool_" + s.name))}${args ? ` <bdi dir="ltr">${esc(args)}</bdi>` : ""}</div>`;
+    }).join("");
+    return `<div class="typing-head"><span class="dots"><span></span><span></span><span></span></span><span>${t("thinking")}</span>
+      ${tools.length ? `<span class="muted small">· ${tools.length} ${t("steps")}</span>` : ""}</div>${lines}`;
+  }
+
+  async function waitForJob(jobId, typing) {
+    let failures = 0;
+    for (;;) {
+      await new Promise(r => setTimeout(r, document.hidden ? 3000 : 1000));
+      let j;
+      try { j = await api("/api/chat/jobs/" + jobId); failures = 0; }
+      catch (e) {
+        if (e.status === 404 || e.status === 401) throw e;
+        if (++failures > 120) throw e;           // ~2+ minutes without a connection
+        continue;                                // phone offline for a moment: keep waiting
+      }
+      typing.innerHTML = progressHtml(j.steps);
+      if (j.status === "done") return j.result;
+      if (j.status === "error") { const err = new Error(j.error); err.status = j.code; throw err; }
+    }
+  }
+
+  async function runJob(jobId, conversationId, isNew) {
+    state.busy = true; $("#btn-send").disabled = true;
+    localSet("pending_job", JSON.stringify({ id: jobId, conversation: conversationId }));
+    const typing = document.createElement("div");
+    typing.className = "msg assistant typing";
+    typing.innerHTML = progressHtml([]);
+    $("#messages").appendChild(typing); typing.scrollIntoView({ block: "end" });
+    try {
+      const r = await waitForJob(jobId, typing);
+      typing.remove();
+      if (state.conversationId === conversationId) addMessage({ role: "assistant", text: r.text, tools: r.tools, cost: r.cost_usd });
+      if (isNew) setTimeout(refreshTitle, 2500);
+    } catch (e) {
+      typing.remove();
+      if (e.status === 404) { if (state.conversationId === conversationId) openConversation(conversationId); }
+      else if (e.status !== 401) addMessage({ role: "assistant", text: e.message, error: true });
+    } finally {
+      localSet("pending_job", "");
+      state.busy = false; $("#btn-send").disabled = false;
+    }
   }
 
   async function sendMessage() {
@@ -237,7 +292,6 @@
     const input = $("#input");
     const text = input.value.trim();
     if (!text && !state.image) return;
-    state.busy = true; $("#btn-send").disabled = true;
     stopVoice();
 
     const imageUrl = state.image ? URL.createObjectURL(state.image) : null;
@@ -249,24 +303,23 @@
     if (state.image) form.append("image", state.image, "chart.jpg");
     input.value = ""; autoGrow(); clearAttachment();
 
-    const typing = document.createElement("div");
-    typing.className = "msg assistant typing";
-    typing.innerHTML = `<span class="dots"><span></span><span></span><span></span></span><span>${t("thinking")}</span>`;
-    $("#messages").appendChild(typing); typing.scrollIntoView({ block: "end" });
-
-    try {
-      const r = await api("/api/chat", { method: "POST", form });
-      typing.remove();
-      const isNew = !state.conversationId;
-      state.conversationId = r.conversation_id; localSet("conversation", String(r.conversation_id));
-      addMessage({ role: "assistant", text: r.text, tools: r.tools, cost: r.cost_usd });
-      if (isNew) setTimeout(refreshTitle, 2500);
-    } catch (e) {
-      typing.remove();
-      if (e.status !== 401) addMessage({ role: "assistant", text: e.message, error: true });
-    } finally {
+    state.busy = true; $("#btn-send").disabled = true;
+    let job;
+    try { job = await api("/api/chat", { method: "POST", form }); }
+    catch (e) {
       state.busy = false; $("#btn-send").disabled = false;
+      if (e.status !== 401) addMessage({ role: "assistant", text: e.message, error: true });
+      return;
     }
+    const isNew = !state.conversationId;
+    state.conversationId = job.conversation_id; localSet("conversation", String(job.conversation_id));
+    await runJob(job.id, job.conversation_id, isNew);
+  }
+
+  function resumePendingJob() {
+    let p = null;
+    try { p = JSON.parse(localGet("pending_job") || "null"); } catch (_) { /* ignore */ }
+    if (p && p.id && p.conversation === state.conversationId && !state.busy) runJob(p.id, p.conversation, false);
   }
 
   async function refreshTitle() {
@@ -931,6 +984,7 @@
       const f = $("#settings-form");
       f.paper_balance.value = s.balance; f.default_risk_percent.value = s.default_risk_percent;
       f.max_risk_percent.value = s.max_risk_percent;
+      f.ai_daily_budget.value = s.ai_daily_budget;
       f.max_total_risk_percent.value = s.limits.max_total_risk_percent;
       f.max_daily_loss_percent.value = s.limits.max_daily_loss_percent;
       f.max_open_positions.value = s.limits.max_open_positions;
@@ -964,7 +1018,8 @@
         max_total_risk_percent: Number(f.max_total_risk_percent.value),
         max_daily_loss_percent: Number(f.max_daily_loss_percent.value),
         max_open_positions: Number(f.max_open_positions.value),
-        risk_notifications: f.risk_notifications.checked, auto_import_mt5: f.auto_import_mt5.checked } });
+        risk_notifications: f.risk_notifications.checked, auto_import_mt5: f.auto_import_mt5.checked,
+        ai_daily_budget: Number(f.ai_daily_budget.value) } });
       msg.className = "ok small"; msg.textContent = t("saved");
     } catch (e) { msg.className = "error"; msg.textContent = e.message; }
   });

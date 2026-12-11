@@ -10,11 +10,13 @@ from __future__ import annotations
 import json
 import logging
 import secrets as pysecrets
+import threading
+import time
 from contextlib import asynccontextmanager
 from typing import Any
 
 import anthropic
-from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -34,6 +36,8 @@ from .risk import RiskError
 
 log = logging.getLogger("trademate")
 COOKIE = "tm_session"
+DEFAULT_AI_DAILY_BUDGET = 5.0   # US$ per day; 0 = no cap (Settings)
+MAX_JOBS = 50
 CSRF_HEADER = "x-trademate"          # every non-GET API call must send this header
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 IMAGE_TYPES = {  # magic bytes -> (media type, extension)
@@ -142,6 +146,7 @@ class SettingsBody(Body):
     max_daily_loss_percent: float | None = Field(default=None, gt=0, le=50)
     auto_import_mt5: bool | None = None
     risk_notifications: bool | None = None
+    ai_daily_budget: float | None = Field(default=None, ge=0, le=1000)
     paper_balance: float | None = Field(default=None, gt=0)
     default_risk_percent: float | None = Field(default=None, gt=0, le=10)
     max_risk_percent: float | None = Field(default=None, gt=0, le=10)
@@ -316,48 +321,104 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
         except Exception as e:  # a missing title is not worth an error
             log.warning("title generation failed: %s", e)
 
+    # --- chat runs as a background JOB (agent upgrade) -----------------------------------------
+    # The phone gets a job id at once and polls for progress ("checking XAUUSD H1...").
+    # If the phone sleeps or the connection drops, the answer is still produced and saved.
+    jobs: dict[str, dict] = {}
+    jobs_lock = threading.Lock()
+
+    def budget_left() -> float | None:
+        budget = float(db.get_setting("ai_daily_budget", DEFAULT_AI_DAILY_BUDGET))
+        if budget <= 0:
+            return None  # no cap
+        return budget - costs.summary(db)["today"]["cost"]
+
+    def run_chat_job(job: dict, cid: int, text: str, image_file: str | None, media_type: str | None,
+                     first_turn: bool) -> None:
+        try:
+            result = agent.run_turn(cid, user_content(text, image_file, media_type),
+                                    on_step=lambda e: job["steps"].append(e))
+            with db.tx() as c:
+                cur = c.execute(
+                    "INSERT INTO chat_view(conversation_id, role, text, tools_json, cost_usd) VALUES (?,?,?,?,?)",
+                    (cid, "assistant", result.text, json.dumps(result.tools), result.cost_usd))
+            job["result"] = {"conversation_id": cid, "id": cur.lastrowid, "text": result.text,
+                             "tools": result.tools, "cost_usd": round(result.cost_usd, 5), "model": result.model}
+            job["status"] = "done"
+            if first_turn:
+                set_title(cid, text or "Chart screenshot analysis")
+        except AgentError as e:
+            job.update(status="error", error=str(e), code=422)
+            drop_question(job)
+        except anthropic.APIError as e:
+            log.exception("Claude API error")
+            job.update(status="error", error=friendly_api_error(e), code=502)
+            drop_question(job)
+        except Exception:
+            log.exception("chat failed")
+            job.update(status="error", code=500,
+                       error="Something went wrong on the server. Details are in the server window.")
+            drop_question(job)
+        finally:
+            job["finished"] = time.time()
+
+    def drop_question(job: dict) -> None:
+        """The answer failed: remove the question bubble again (nothing was saved for Claude)."""
+        db.execute("DELETE FROM chat_view WHERE id = ?", (job["question_id"],))
+
+    def public_job(job: dict) -> dict:
+        return {k: job.get(k) for k in ("id", "status", "conversation_id", "steps", "result", "error", "code")}
+
     @app.post("/api/chat")
-    async def chat(background: BackgroundTasks,
-                   text: str = Form("", max_length=8000),
+    async def chat(text: str = Form("", max_length=8000),
                    conversation_id: int | None = Form(None),
                    mode: str = Form("analysis"),
+                   wait: bool = Form(False),
                    image: UploadFile | None = File(None),
                    _: str = Depends(require_user)):
         if agent is None:
             raise HTTPException(503, "No Anthropic API key configured on the server (backend/.env).")
         if not text.strip() and image is None:
             raise HTTPException(400, "Write a message or attach a chart.")
+        left = budget_left()
+        if left is not None and left <= 0:
+            raise HTTPException(429, "Today's AI budget is used up. You can raise it in Settings "
+                                     "(AI daily budget). Free features keep working.")
 
         image_file, media_type = await save_upload(image)
-
         cid = conversation_id
         if cid is None or not db.one("SELECT 1 AS x FROM conversations WHERE id = ?", (cid,)):
             cid = new_conversation(mode)
         first_turn = db.one("SELECT COUNT(*) AS n FROM chat_view WHERE conversation_id = ?", (cid,))["n"] == 0
 
-        # The model call is slow and blocking -> run it in a worker thread.
-        try:
-            result = await run_in_threadpool(agent.run_turn, cid, user_content(text, image_file, media_type))
-        except AgentError as e:
-            raise HTTPException(422, str(e))
-        except anthropic.APIError as e:
-            log.exception("Claude API error")
-            raise HTTPException(502, friendly_api_error(e))
-        except Exception:
-            log.exception("chat failed")
-            raise HTTPException(500, "Something went wrong on the server. Details are in the server window.")
+        with jobs_lock:
+            # One answer at a time per conversation: two at once would mix up the history.
+            if any(j["conversation_id"] == cid and j["status"] == "running" for j in jobs.values()):
+                raise HTTPException(409, "The previous answer in this chat is still being written.")
+            for old in sorted(jobs.values(), key=lambda j: j["started"])[:-MAX_JOBS]:
+                jobs.pop(old["id"], None)
+            # Save the question now, so a reopened chat shows it while the answer is written.
+            qid = db.execute("INSERT INTO chat_view(conversation_id, role, text, image) VALUES (?,?,?,?)",
+                             (cid, "user", text, image_file)).lastrowid
+            job = {"id": pysecrets.token_hex(8), "status": "running", "conversation_id": cid,
+                   "steps": [], "started": time.time(), "question_id": qid}
+            jobs[job["id"]] = job
+        worker = threading.Thread(target=run_chat_job, name=f"chat-{job['id']}", daemon=True,
+                                  args=(job, cid, text, image_file, media_type, first_turn))
+        worker.start()
+        if wait:  # old behaviour: answer in the same request (tests, simple clients)
+            await run_in_threadpool(worker.join)
+            if job["status"] == "error":
+                raise HTTPException(job["code"], job["error"])
+            return job["result"]
+        return JSONResponse(public_job(job), status_code=202)
 
-        with db.tx() as c:
-            c.execute("INSERT INTO chat_view(conversation_id, role, text, image) VALUES (?,?,?,?)",
-                      (cid, "user", text, image_file))
-            cur = c.execute(
-                "INSERT INTO chat_view(conversation_id, role, text, tools_json, cost_usd) VALUES (?,?,?,?,?)",
-                (cid, "assistant", result.text, json.dumps(result.tools), result.cost_usd))
-            msg_id = cur.lastrowid
-        if first_turn:
-            background.add_task(set_title, cid, text or "Chart screenshot analysis")
-        return {"conversation_id": cid, "id": msg_id, "text": result.text, "tools": result.tools,
-                "cost_usd": round(result.cost_usd, 5), "model": result.model}
+    @app.get("/api/chat/jobs/{job_id}")
+    def chat_job(job_id: str, _: str = Depends(require_user)):
+        job = jobs.get(job_id)
+        if not job:
+            raise HTTPException(404, "Unknown or expired job")
+        return public_job(job)
 
     @app.get("/api/uploads/{name}")
     def get_upload(name: str, _: str = Depends(require_user)):
@@ -402,6 +463,7 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
             "ai_configured": agent is not None,
             "market": provider.status(),
             "usage": costs.summary(db),
+            "ai_daily_budget": float(db.get_setting("ai_daily_budget", DEFAULT_AI_DAILY_BUDGET)),
             "execution_enabled": execution.enabled(db),
             "weekly_review_enabled": db.get_setting("weekly_review_enabled", True),
             "limits": risk_monitor.limits(db),

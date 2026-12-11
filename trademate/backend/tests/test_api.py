@@ -66,22 +66,45 @@ def test_too_many_wrong_pins_ends_session(logged_in_client):
     assert c.get("/api/session").json()["state"] == "none"
 
 
+def poll_job(c, job_id, timeout=5.0):
+    import time
+    end = time.time() + timeout
+    while time.time() < end:
+        j = c.get(f"/api/chat/jobs/{job_id}").json()
+        if j["status"] != "running":
+            return j
+        time.sleep(0.02)
+    raise AssertionError("job did not finish")
+
+
 def test_chat_end_to_end(logged_in_client):
+    """The phone starts a job, polls progress, gets the answer."""
+    import time
     c = logged_in_client
     c.fake.script += [
         tool_use_response([("t1", "compute_indicators", {"symbol": "XAUUSD", "timeframe": "H1"})]),
         text_response("**الاتجاه**: صاعد"),
-        text_response("تحليل الذهب", model="claude-haiku-5-5"),  # title (background task)
+        text_response("تحليل الذهب", model="claude-haiku-5-5"),  # title
     ]
     r = c.post("/api/chat", data={"text": "حلل الذهب على الساعة", "mode": "analysis"})
-    assert r.status_code == 200, r.text
-    body = r.json()
+    assert r.status_code == 202, r.text
+    started = r.json()
+    assert started["status"] == "running"
+    job = poll_job(c, started["id"])
+    assert job["status"] == "done", job
+    assert [s["type"] for s in job["steps"]] == ["thinking", "tool", "thinking"]
+    assert job["steps"][1]["name"] == "compute_indicators"
+    body = job["result"]
     assert body["text"] == "**الاتجاه**: صاعد"
     assert body["tools"][0]["name"] == "compute_indicators"
 
     conv = c.get(f"/api/conversations/{body['conversation_id']}").json()
     assert [m["role"] for m in conv["messages"]] == ["user", "assistant"]
-    assert conv["title"] == "تحليل الذهب"
+    for _ in range(100):  # the title is written right after the answer
+        if c.get(f"/api/conversations/{body['conversation_id']}").json()["title"]:
+            break
+        time.sleep(0.02)
+    assert c.get(f"/api/conversations/{body['conversation_id']}").json()["title"] == "تحليل الذهب"
 
     usage = c.get("/api/usage").json()
     assert usage["total"]["calls"] == 3 and usage["total"]["cost"] > 0
@@ -89,10 +112,54 @@ def test_chat_end_to_end(logged_in_client):
     assert any(a["name"] == "compute_indicators" for a in audit_rows)
 
 
+def test_chat_job_errors_are_reported(logged_in_client):
+    c = logged_in_client
+    c.fake.script.append(text_response("", stop="refusal"))
+    started = c.post("/api/chat", data={"text": "x"}).json()
+    job = poll_job(c, started["id"])
+    assert job["status"] == "error" and job["code"] == 422 and "declined" in job["error"]
+    # the question bubble is removed again when the answer fails
+    assert c.get(f"/api/conversations/{started['conversation_id']}").json()["messages"] == []
+    assert c.get("/api/chat/jobs/nope").status_code == 404
+
+
+def test_one_answer_at_a_time_per_chat(logged_in_client):
+    import threading
+    c = logged_in_client
+    gate = threading.Event()
+    real = c.fake.beta.messages.create
+
+    def slow(**kw):
+        gate.wait(5)
+        return real(**kw)
+    c.fake.beta.messages.create = slow
+    c.fake.script += [text_response("one"), text_response("title")]
+    first = c.post("/api/chat", data={"text": "a"}).json()
+    # while it runs, the reopened chat already shows the question (phone reload / sleep)
+    msgs = c.get(f"/api/conversations/{first['conversation_id']}").json()["messages"]
+    assert [(m["role"], m["text"]) for m in msgs] == [("user", "a")]
+    r = c.post("/api/chat", data={"text": "b", "conversation_id": first["conversation_id"]})
+    assert r.status_code == 409
+    gate.set()
+    assert poll_job(c, first["id"])["status"] == "done"
+
+
+def test_daily_ai_budget(logged_in_client):
+    c = logged_in_client
+    c.app_db.execute("INSERT INTO api_usage(model, purpose, input_tokens, output_tokens, cache_read_tokens, "
+                     "cache_write_tokens, cost_usd) VALUES ('claude-opus-5-5','chat',0,0,0,0,5.5)")
+    r = c.post("/api/chat", data={"text": "hi"})
+    assert r.status_code == 429 and "budget" in r.json()["detail"]
+    assert c.put("/api/settings", json={"ai_daily_budget": 0}).status_code == 200      # 0 = no cap
+    c.fake.script += [text_response("ok"), text_response("t")]
+    assert c.post("/api/chat", data={"text": "hi", "wait": "true"}).status_code == 200
+    assert c.get("/api/settings").json()["ai_daily_budget"] == 0
+
+
 def test_chat_with_screenshot(logged_in_client):
     c = logged_in_client
     c.fake.script += [text_response("I see a range."), text_response("Chart")]
-    r = c.post("/api/chat", data={"text": ""}, files={"image": ("c.png", PNG, "image/png")})
+    r = c.post("/api/chat", data={"text": "", "wait": "true"}, files={"image": ("c.png", PNG, "image/png")})
     assert r.status_code == 200, r.text
     conv = c.get(f"/api/conversations/{r.json()['conversation_id']}").json()
     img = conv["messages"][0]["image"]

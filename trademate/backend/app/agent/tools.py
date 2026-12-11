@@ -8,6 +8,7 @@ Phase 3 adds:  journal_add, journal_stats.
 Phase 4 adds:  get_account, get_positions (read-only).
 Phase 5 adds:  propose_order (creates a ticket - only the USER can confirm it in the app),
                execute_order (reports a ticket's status; it cannot execute).
+Version 6 adds: scan_market (several symbols in one call).
 Later phases add journal, account/positions and order tools.
 
 The tool list (and system prompt) must stay the same for the whole life of a
@@ -197,6 +198,22 @@ ORDER_TOOLS: list[dict] = [
     },
 ]
 
+SCAN_TOOLS: list[dict] = [
+    {
+        "name": "scan_market",
+        "description": "Quick overview of several symbols in ONE call: price, trend, RSI, ATR %, "
+                       "distance to the nearest support/resistance (in ATRs), and any data warning. "
+                       "Default symbols: the user's allowed trading list plus their open positions. "
+                       "Max 12 symbols. Use it for 'what looks good?' questions, then go deeper with "
+                       "compute_indicators.",
+        "input_schema": _schema({
+            "symbols": {"type": "array", "items": {"type": "string"},
+                        "description": "Symbols to scan (optional)."},
+            "timeframe": {**_TF, "description": "Timeframe for the scan (default H1)."},
+        }, []),
+    },
+]
+
 # Strict mode: Claude's tool inputs always match these schemas exactly.
 # The API allows at most 24 OPTIONAL parameters across all strict tools in one request,
 # so the order tools are not strict - execution.py validates every order input in code.
@@ -206,7 +223,7 @@ for _t in TOOL_DEFINITIONS + ALERT_TOOLS + JOURNAL_TOOLS + ACCOUNT_TOOLS:
 
 # Each version = (tools, system prompt). Never edit an existing version.
 from .prompts import (SYSTEM_PROMPT_V1, SYSTEM_PROMPT_V2, SYSTEM_PROMPT_V3,  # noqa: E402
-                      SYSTEM_PROMPT_V4, SYSTEM_PROMPT_V5)
+                      SYSTEM_PROMPT_V4, SYSTEM_PROMPT_V5, SYSTEM_PROMPT_V6)
 
 AGENT_VERSIONS: dict[int, tuple[list[dict], str]] = {
     1: (TOOL_DEFINITIONS, SYSTEM_PROMPT_V1),
@@ -214,8 +231,10 @@ AGENT_VERSIONS: dict[int, tuple[list[dict], str]] = {
     3: (TOOL_DEFINITIONS + ALERT_TOOLS + JOURNAL_TOOLS, SYSTEM_PROMPT_V3),
     4: (TOOL_DEFINITIONS + ALERT_TOOLS + JOURNAL_TOOLS + ACCOUNT_TOOLS, SYSTEM_PROMPT_V4),
     5: (TOOL_DEFINITIONS + ALERT_TOOLS + JOURNAL_TOOLS + ACCOUNT_TOOLS + ORDER_TOOLS, SYSTEM_PROMPT_V5),
+    6: (TOOL_DEFINITIONS + ALERT_TOOLS + JOURNAL_TOOLS + ACCOUNT_TOOLS + ORDER_TOOLS + SCAN_TOOLS,
+        SYSTEM_PROMPT_V6),
 }
-CURRENT_AGENT_VERSION = 5
+CURRENT_AGENT_VERSION = 6
 
 
 # --- risk defaults (editable in Settings) ------------------------------------------
@@ -373,6 +392,54 @@ def t_execute_order(ctx: ToolContext, inp: dict) -> dict:
     return v
 
 
+SCAN_MAX = 12
+
+
+def t_scan_market(ctx: ToolContext, inp: dict) -> dict:
+    tf = normalize_timeframe(inp.get("timeframe") or "H1")
+    symbols = [str(x) for x in (inp.get("symbols") or []) if str(x).strip()]
+    if not symbols:
+        symbols = list(execution.allowed_symbols(ctx.db))
+        if getattr(ctx.provider, "supports_account", False):
+            try:
+                symbols += [p["symbol"] for p in ctx.provider.positions()]
+            except MarketDataError:
+                pass
+    seen, rows = set(), []
+    for raw in symbols:
+        try:
+            sym = ctx.provider.resolve_symbol(raw)
+        except MarketDataError as e:
+            rows.append({"symbol": raw, "error": str(e)})
+            continue
+        if sym in seen:
+            continue
+        seen.add(sym)
+        if len(seen) > SCAN_MAX:
+            break
+        try:
+            spec = ctx.provider.symbol_spec(sym)
+            df = ctx.provider.get_candles(sym, tf, 300)
+            ind = indicators.compute_all(df, spec.digits)
+            price = ctx.provider.get_price(sym)
+            last, atr = ind["last_close"], ind["atr14"] or 0
+            sup = ind["levels"]["support"][0]["price"] if ind["levels"]["support"] else None
+            res = ind["levels"]["resistance"][0]["price"] if ind["levels"]["resistance"] else None
+            row = {"symbol": sym, "bid": price["bid"], "trend": ind["trend"], "rsi14": ind["rsi14"],
+                   "rsi_state": ind["rsi_state"], "macd": ind["macd"]["momentum"], "atr_percent": ind["atr_percent"],
+                   "nearest_support": sup, "nearest_resistance": res,
+                   "support_atr_away": round((last - sup) / atr, 1) if sup and atr else None,
+                   "resistance_atr_away": round((res - last) / atr, 1) if res and atr else None}
+            note = df.attrs.get("warning") or price.get("note")
+            if note:
+                row["warning"] = note
+            rows.append(row)
+        except (MarketDataError, ValueError) as e:
+            rows.append({"symbol": sym, "error": str(e)})
+    return {"timeframe": tf, "symbols": rows, "source": ctx.source,
+            "note": f"Scan limited to {SCAN_MAX} symbols." if len(seen) > SCAN_MAX else None}
+
+
 TOOL_FUNCTIONS: dict[str, Callable[[ToolContext, dict], dict]] = {
     "get_price": t_get_price,
     "get_candles": t_get_candles,
@@ -386,6 +453,7 @@ TOOL_FUNCTIONS: dict[str, Callable[[ToolContext, dict], dict]] = {
     "get_positions": t_get_positions,
     "propose_order": t_propose_order,
     "execute_order": t_execute_order,
+    "scan_market": t_scan_market,
 }
 
 

@@ -393,6 +393,11 @@ Rough guide:
 - Chart screenshots add a little (the app shrinks them first).
 - Long chats cost more per question, because the AI re-reads the chat. Start a **new chat** (＋) for each new idea.
 - Set a monthly spending limit at https://console.anthropic.com (Settings → Limits).
+- **AI daily budget** (Settings → Risk settings, default **$5/day**): once today's AI cost
+  reaches it, the chat pauses until tomorrow (free features keep working). 0 = no cap.
+- Long chats get cheaper automatically: after ~40k tokens, old tool results (stale prices and
+  candles) are dropped from what's sent to the AI, keeping the last 6. Still, start a
+  **new chat** for each new idea.
 - The counter is an estimate from list prices. Your real bill is in the Anthropic console.
 
 To make deep analysis cheaper but a bit less thorough, set `ANALYSIS_EFFORT=low` in `.env`.
@@ -492,6 +497,12 @@ How the AI works: `agent/loop.py` sends your message to Claude with the tool lis
 backend runs them, logs them to the audit log, and sends the results back. This repeats
 until Claude writes the answer. The system prompt forbids stating any number that didn't
 come from a tool.
+
+**Agent version 6 (Dec 2026 upgrade):** answers run as a background job on the PC. The
+phone shows each step live (📊 indicators XAUUSD H1, 💼 positions…), and if the phone
+sleeps or you reload, it picks the answer up again. The AI knows the current date and
+time, must tell you about stale data or a closed market, and has a **scan_market** tool:
+ask "what looks good today?" to get one overview of your symbols before going deeper.
 
 Each phase adds a new *agent version* (prompt + tool list) in `agent/tools.py`. A chat
 keeps the version it started with, because changing Claude's tools mid-chat invalidates

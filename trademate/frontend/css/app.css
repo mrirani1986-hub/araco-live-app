@@ -115,7 +115,9 @@ input[type="number"] { direction: ltr; text-align: start; }
 .chip { white-space: nowrap; background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px;
         padding: 1px 8px; direction: ltr; unicode-bidi: isolate; }
 .chip.bad { border-color: var(--danger); color: var(--danger); }
-.typing { display: flex; gap: 8px; align-items: center; color: var(--muted); }
+.typing { display: grid; gap: 4px; color: var(--muted); }
+.typing-head { display: flex; gap: 8px; align-items: center; }
+.typing .step { font-size: 13px; }
 .dots span { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--muted);
              margin: 0 2px; animation: blink 1.2s infinite; }
 .dots span:nth-child(2) { animation-delay: .2s; } .dots span:nth-child(3) { animation-delay: .4s; }

@@ -16,6 +16,7 @@ import base64
 import copy
 import json
 import logging
+from datetime import datetime
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -32,6 +33,17 @@ MAX_STEPS = 12            # tool rounds per question before we ask for a final a
 MAX_TOKENS = 16000
 UPLOAD_PREFIX = "@upload:"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+CONTEXT_BETA = "context-management-2025-06-27"
+# Long chats: once a request reaches ~40k input tokens, the API drops the oldest tool
+# RESULTS (prices, candles, indicators - stale anyway) and keeps the last 6, if that frees at
+# least 10k tokens. Our saved history is never edited (Claude requires that); the trimming
+# happens server-side, per request. Cuts the cost of long conversations a lot.
+CONTEXT_MANAGEMENT = {"edits": [{
+    "type": "clear_tool_uses_20250919",
+    "trigger": {"type": "input_tokens", "value": 40_000},
+    "keep": {"type": "tool_uses", "value": 6},
+    "clear_at_least": {"type": "input_tokens", "value": 10_000},
+}]}
 
 
 class AgentError(Exception):
@@ -83,12 +95,18 @@ def expand_uploads(messages: list[dict], uploads_dir) -> list[dict]:
     return out
 
 
-def user_content(text: str, image_file: str | None, media_type: str | None) -> list[dict]:
+def user_content(text: str, image_file: str | None, media_type: str | None,
+                 now: datetime | None = None) -> list[dict]:
     blocks: list[dict] = []
     if image_file:
         blocks.append({"type": "image", "source": {"type": "base64", "media_type": media_type,
                                                    "data": UPLOAD_PREFIX + image_file}})
     blocks.append({"type": "text", "text": text or "Analyse this chart."})
+    # The current time goes in the USER message (not the system prompt, which must stay
+    # fixed for caching). Lets the AI judge data freshness, sessions and weekends.
+    now = now or datetime.now().astimezone()
+    blocks.append({"type": "text", "text": f"[context: user's local time {now.strftime('%A %Y-%m-%d %H:%M')} "
+                                           f"(UTC{now.strftime('%z')[:3]}:{now.strftime('%z')[3:]})]"})
     return blocks
 
 
@@ -102,7 +120,23 @@ class Agent:
         # `client` is an anthropic.Anthropic() instance (tests pass a fake one).
         self.db, self.client, self.settings, self.provider = db, client, settings, provider
 
+    trimming_ok = True  # switched off if the API ever rejects context editing
+
     def _create(self, model: str, messages: list[dict], final: bool, version: int):
+        """Model call. If the API rejects context editing (beta), retry once without it and
+        stop using it - a missing cost optimisation must never break the chat."""
+        trims = version >= 6 and Agent.trimming_ok  # older chats keep their exact request shape
+        try:
+            return self._call(model, messages, final, version, trims)
+        except anthropic.BadRequestError as e:
+            text = str(getattr(e, "message", e)).lower()
+            if trims and ("context_management" in text or "context-management" in text or "clear_tool_uses" in text):
+                log.warning("Context editing rejected by the API (%s) - continuing without it", e)
+                Agent.trimming_ok = False
+                return self._call(model, messages, final, version, False)
+            raise
+
+    def _call(self, model: str, messages: list[dict], final: bool, version: int, trims: bool):
         tools, system = AGENT_VERSIONS[version]
         common = dict(
             model=model,
@@ -115,18 +149,26 @@ class Agent:
         )
         if final:  # out of tool rounds: ask for an answer with what it has
             common["tool_choice"] = {"type": "none"}
+        if trims:
+            common["context_management"] = CONTEXT_MANAGEMENT
         if model == self.settings.model_analysis:
             # Strong model: if a safety filter declines (it can happen on unusual
             # requests), the API retries on a recommended fallback model automatically.
             return self.client.beta.messages.create(
                 **common,
                 output_config={"effort": self.settings.analysis_effort},
-                betas=[FALLBACK_BETA],
+                betas=[FALLBACK_BETA] + ([CONTEXT_BETA] if trims else []),
                 fallbacks="default",
             )
+        if trims:
+            return self.client.beta.messages.create(**common, output_config={"effort": "low"},
+                                                    betas=[CONTEXT_BETA])
         return self.client.messages.create(**common, output_config={"effort": "low"})
 
-    def run_turn(self, conversation_id: int, content: list[dict]) -> TurnResult:
+    def run_turn(self, conversation_id: int, content: list[dict], on_step=None) -> TurnResult:
+        """One question -> final answer. `on_step(event: dict)` reports progress live
+        (thinking, each tool call) so the phone can show what the AI is doing."""
+        step_cb = on_step or (lambda event: None)
         conv = self.db.one("SELECT * FROM conversations WHERE id = ?", (conversation_id,))
         if not conv:
             raise AgentError("Conversation not found")
@@ -140,6 +182,7 @@ class Agent:
 
         for step in range(MAX_STEPS + 1):
             request_msgs = expand_uploads(history + turn, self.settings.uploads_dir)
+            step_cb({"type": "thinking", "step": step})
             resp = self._create(model, request_msgs, final=(step == MAX_STEPS), version=version)
             result.cost_usd += costs.record(self.db, resp.model, "chat", resp.usage)
             result.model = resp.model
@@ -162,6 +205,7 @@ class Agent:
             # Run every requested tool; all results go back in ONE user message.
             results = []
             for tu in tool_uses:
+                step_cb({"type": "tool", "name": tu.name, "input": dict(tu.input)})
                 if tu.name in allowed:
                     output, is_error = run_tool(ctx, tu.name, dict(tu.input))
                 else:
