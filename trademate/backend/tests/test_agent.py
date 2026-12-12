@@ -226,6 +226,34 @@ def test_agent_creates_alert(db, provider, settings):
     assert row == {"symbol": "XAUUSD", "kind": "rsi", "created_by": "agent", "description": "XAUUSD H1 RSI above 70"}
 
 
+def test_agent_deletes_alerts(db, provider, settings):
+    from app import alerts
+    old = alerts.create(db, provider, "XAUUSD", "rsi", {"timeframe": "H1", "op": "above", "value": 70})
+    keep = alerts.create(db, provider, "EURUSD", "rsi", {"timeframe": "H1", "op": "below", "value": 30})
+    cid = new_conv(db)
+    fake = FakeClient([tool_use_response([("t", "delete_alerts", {"alert_ids": [old["id"], 999]})]),
+                       text_response("Deleted the gold alert.")])
+    res = Agent(db, fake, settings, provider).run_turn(cid, user_content("delete the gold alert", None, None))
+    assert res.tools[0]["name"] == "delete_alerts" and res.tools[0]["ok"]
+    assert [a["id"] for a in alerts.list_alerts(db)["active"]] == [keep["id"]]
+    result = fake.calls[1]["messages"][-1]["content"][0]["content"]
+    assert '"not_found": [999]' in result and '"active_left": 1' in result
+    entry = db.one("SELECT input_json FROM audit_log WHERE name = 'alert_deleted'")
+    assert entry and '"agent"' in entry["input_json"]
+
+
+def test_delete_alerts_only_in_new_chats(db, provider, settings):
+    """v6 chats keep their frozen tool list; the tool can't be smuggled in there."""
+    from app import alerts
+    a = alerts.create(db, provider, "XAUUSD", "price", {"level": 99999})
+    cid = new_conv(db, version=6)
+    fake = FakeClient([tool_use_response([("t", "delete_alerts", {"alert_ids": [a["id"]]})]),
+                       text_response("ok")])
+    Agent(db, fake, settings, provider).run_turn(cid, user_content("delete", None, None))
+    assert alerts.get(db, a["id"])                       # still there
+    assert "delete_alerts" not in {t["name"] for t in fake.calls[0]["tools"]}
+
+
 def test_phase1_database_is_upgraded(tmp_path):
     """A database created by Phase 1 (no agent_version column) opens fine; old chats become v1."""
     import sqlite3

@@ -504,6 +504,10 @@ sleeps or you reload, it picks the answer up again. The AI knows the current dat
 time, must tell you about stale data or a closed market, and has a **scan_market** tool:
 ask "what looks good today?" to get one overview of your symbols before going deeper.
 
+**Agent version 7:** the AI can delete alerts (**delete_alerts**). Say "delete the gold
+alert" or "delete all my alerts". For something vague like "delete the old ones", it lists
+the matching alerts first and asks which to remove. Every deletion is in the audit log.
+
 Each phase adds a new *agent version* (prompt + tool list) in `agent/tools.py`. A chat
 keeps the version it started with, because changing Claude's tools mid-chat invalidates
 its saved reasoning. Start a **new chat** to use the newest tools.

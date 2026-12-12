@@ -213,9 +213,9 @@ def list_alerts(db: Database) -> dict:
     return {"active": active, "triggered": triggered}
 
 
-def delete(db: Database, alert_id: int) -> None:
+def delete(db: Database, alert_id: int, by: str = "user") -> None:
     db.execute("DELETE FROM alerts WHERE id = ?", (alert_id,))
-    audit.log(db, "alert", "alert_deleted", {"id": alert_id})
+    audit.log(db, "alert", "alert_deleted", {"id": alert_id, "by": by})
 
 
 def rearm(db: Database, provider: MarketDataProvider, alert_id: int) -> dict:

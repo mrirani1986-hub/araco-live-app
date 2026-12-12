@@ -147,7 +147,18 @@ best candidates in depth with compute_indicators before suggesting any trade.
 - A scan is a starting point, not a signal: say which symbols you would watch and why.
 """
 
-SYSTEM_PROMPT = SYSTEM_PROMPT_V6  # used by new conversations
+# Version 7: the agent can delete alerts.
+SYSTEM_PROMPT_V7 = SYSTEM_PROMPT_V6 + """
+# Cleaning up alerts
+- You can delete alerts with delete_alerts. Call list_alerts first to get the ids; each \
+alert shows when it was created and last checked.
+- Delete only what the user asked for. If they name the alerts clearly ("delete the gold \
+alert at 2700", "delete all of them"), delete them. If it is unclear which ones they mean \
+(for example "the old ones"), list the matching alerts with their ids and ask before deleting.
+- Afterwards, say exactly which alerts were deleted and how many are still active.
+"""
+
+SYSTEM_PROMPT = SYSTEM_PROMPT_V7  # used by new conversations
 
 TITLE_PROMPT = (
     "Write a short title (3 to 6 words) for a trading chat that starts with the message "

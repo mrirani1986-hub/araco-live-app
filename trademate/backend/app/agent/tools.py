@@ -128,6 +128,20 @@ ALERT_TOOLS: list[dict] = [
     },
 ]
 
+# Version 7: the agent can also delete alerts (old ones that never fired, duplicates, ...).
+ALERT_MANAGE_TOOLS: list[dict] = [
+    {
+        "name": "delete_alerts",
+        "description": "Delete alerts by id (active or already triggered). Get the ids from "
+                       "list_alerts first. Only delete alerts the user asked to remove or agreed "
+                       "to remove; this cannot be undone.",
+        "input_schema": _schema({
+            "alert_ids": {"type": "array", "items": {"type": "integer"},
+                          "description": "Ids of the alerts to delete."},
+        }, ["alert_ids"]),
+    },
+]
+
 JOURNAL_TOOLS: list[dict] = [
     {
         "name": "journal_add",
@@ -218,12 +232,12 @@ SCAN_TOOLS: list[dict] = [
 # The API allows at most 24 OPTIONAL parameters across all strict tools in one request,
 # so the order tools are not strict - execution.py validates every order input in code.
 STRICT_OPTIONAL_LIMIT = 24
-for _t in TOOL_DEFINITIONS + ALERT_TOOLS + JOURNAL_TOOLS + ACCOUNT_TOOLS:
+for _t in TOOL_DEFINITIONS + ALERT_TOOLS + ALERT_MANAGE_TOOLS + JOURNAL_TOOLS + ACCOUNT_TOOLS:
     _t["strict"] = True
 
 # Each version = (tools, system prompt). Never edit an existing version.
 from .prompts import (SYSTEM_PROMPT_V1, SYSTEM_PROMPT_V2, SYSTEM_PROMPT_V3,  # noqa: E402
-                      SYSTEM_PROMPT_V4, SYSTEM_PROMPT_V5, SYSTEM_PROMPT_V6)
+                      SYSTEM_PROMPT_V4, SYSTEM_PROMPT_V5, SYSTEM_PROMPT_V6, SYSTEM_PROMPT_V7)
 
 AGENT_VERSIONS: dict[int, tuple[list[dict], str]] = {
     1: (TOOL_DEFINITIONS, SYSTEM_PROMPT_V1),
@@ -233,8 +247,10 @@ AGENT_VERSIONS: dict[int, tuple[list[dict], str]] = {
     5: (TOOL_DEFINITIONS + ALERT_TOOLS + JOURNAL_TOOLS + ACCOUNT_TOOLS + ORDER_TOOLS, SYSTEM_PROMPT_V5),
     6: (TOOL_DEFINITIONS + ALERT_TOOLS + JOURNAL_TOOLS + ACCOUNT_TOOLS + ORDER_TOOLS + SCAN_TOOLS,
         SYSTEM_PROMPT_V6),
+    7: (TOOL_DEFINITIONS + ALERT_TOOLS + ALERT_MANAGE_TOOLS + JOURNAL_TOOLS + ACCOUNT_TOOLS
+        + ORDER_TOOLS + SCAN_TOOLS, SYSTEM_PROMPT_V7),
 }
-CURRENT_AGENT_VERSION = 6
+CURRENT_AGENT_VERSION = 7
 
 
 # --- risk defaults (editable in Settings) ------------------------------------------
@@ -330,10 +346,34 @@ def t_create_alert(ctx: ToolContext, inp: dict) -> dict:
             "warning": a["warning"] or None, "source": ctx.source}
 
 
+MAX_DELETE = 50
+
+
+def t_delete_alerts(ctx: ToolContext, inp: dict) -> dict:
+    ids = list(dict.fromkeys(inp.get("alert_ids") or []))
+    if not ids:
+        raise ToolInputError("alert_ids is empty - call list_alerts and pass the ids to delete")
+    if len(ids) > MAX_DELETE:
+        raise ToolInputError(f"At most {MAX_DELETE} alerts per call")
+    deleted, not_found = [], []
+    for raw in ids:
+        if isinstance(raw, bool) or not isinstance(raw, int):
+            raise ToolInputError("alert_ids must be whole numbers")
+        a = alerts.get(ctx.db, raw)
+        if not a:
+            not_found.append(raw)
+            continue
+        alerts.delete(ctx.db, raw, by="agent")
+        deleted.append({"id": raw, "was": a["description"], "status": a["status"]})
+    return {"deleted": deleted, "not_found": not_found,
+            "active_left": len(alerts.list_alerts(ctx.db)["active"])}
+
+
 def t_list_alerts(ctx: ToolContext, inp: dict) -> dict:
     data = alerts.list_alerts(ctx.db)
     slim = lambda a: {k: a[k] for k in ("id", "description", "note", "created_at",  # noqa: E731
-                                        "triggered_at", "trigger_value", "last_error") if a.get(k)}
+                                        "last_checked", "triggered_at", "trigger_value", "last_error")
+                                        if a.get(k)}
     return {"active": [slim(a) for a in data["active"]],
             "recently_triggered": [slim(a) for a in data["triggered"][:10]]}
 
@@ -447,6 +487,7 @@ TOOL_FUNCTIONS: dict[str, Callable[[ToolContext, dict], dict]] = {
     "calc_position_size": t_calc_position_size,
     "create_alert": t_create_alert,
     "list_alerts": t_list_alerts,
+    "delete_alerts": t_delete_alerts,
     "journal_add": t_journal_add,
     "journal_stats": t_journal_stats,
     "get_account": t_get_account,
