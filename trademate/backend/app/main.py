@@ -303,12 +303,14 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
 
     @app.get("/api/conversations/{cid}")
     def get_conversation(cid: int, _: str = Depends(require_user)):
-        conv = db.one("SELECT id, title, mode, model FROM conversations WHERE id = ?", (cid,))
+        conv = db.one("SELECT id, title, mode, model, agent_version FROM conversations WHERE id = ?", (cid,))
         if not conv:
             raise HTTPException(404, "Conversation not found")
         rows = db.all("SELECT id, role, text, image, tools_json, cost_usd, created_at FROM chat_view "
                       "WHERE conversation_id = ? ORDER BY id", (cid,))
-        return {**conv, "messages": rows}
+        # Old chats keep their tools; the app offers a new chat to get the newest ones.
+        return {**conv, "agent_version": conv["agent_version"] or 1,
+                "latest_agent_version": CURRENT_AGENT_VERSION, "messages": rows}
 
     @app.delete("/api/conversations/{cid}")
     def delete_conversation(cid: int, _: str = Depends(require_user)):

@@ -31,7 +31,7 @@
 
   // ---------- version check ----------
   // The PC was updated while this page stayed open? Reload once to get the new app.
-  const APP_VERSION = "6.1";   // keep equal to VERSION in backend/app/__init__.py
+  const APP_VERSION = "7.0";   // keep equal to VERSION in backend/app/__init__.py
   function checkServerVersion(v) {
     if (!v || v === APP_VERSION || state.busy) return;
     let last = null;
@@ -243,6 +243,13 @@
       role: m.role, text: m.text, tools: m.tools_json ? JSON.parse(m.tools_json) : [],
       cost: m.cost_usd, imageUrl: m.image ? "/api/uploads/" + encodeURIComponent(m.image) : null,
     }));
+    if (conv.agent_version < conv.latest_agent_version) {
+      const note = document.createElement("div"); note.className = "old-chat-note";
+      note.innerHTML = `<span>${esc(t("old_chat"))}</span>`;
+      const b = document.createElement("button"); b.type = "button"; b.className = "btn primary"; b.textContent = t("new_chat");
+      b.addEventListener("click", newChat); note.appendChild(b);
+      $("#messages").appendChild(note);
+    }
     updateTitle(); updateSubtitle();
     resumePendingJob();
   }
@@ -251,7 +258,7 @@
   // progress. The job id is remembered, so a reload / phone sleep resumes the wait.
   const TOOL_ICONS = { get_price: "💲", get_candles: "🕯️", compute_indicators: "📊", calc_position_size: "⚖️",
     create_alert: "🔔", list_alerts: "🔔", journal_add: "📒", journal_stats: "📒", get_account: "💼",
-    get_positions: "💼", propose_order: "🎫", execute_order: "🎫", scan_market: "🔎" };
+    get_positions: "💼", propose_order: "🎫", execute_order: "🎫", scan_market: "🔎", delete_alerts: "🗑️" };
   function progressHtml(steps) {
     const tools = (steps || []).filter(s => s.type === "tool");
     const lines = tools.slice(-6).map(s => {
@@ -303,6 +310,7 @@
 
   async function sendMessage() {
     if (state.busy) return;
+    document.querySelectorAll(".old-chat-note").forEach(n => n.remove());
     const input = $("#input");
     const text = input.value.trim();
     if (!text && !state.image) return;

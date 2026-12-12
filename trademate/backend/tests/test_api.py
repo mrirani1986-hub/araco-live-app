@@ -331,3 +331,12 @@ def test_server_and_app_versions_match(logged_in_client):
     js = (Path(__file__).resolve().parents[2] / "frontend" / "js" / "app.js").read_text(encoding="utf-8")
     assert re.search(r'const APP_VERSION = "([^"]+)"', js).group(1) == VERSION
     assert logged_in_client.get("/api/session").headers["x-trademate-version"] == VERSION
+
+
+def test_old_chats_say_they_are_older(logged_in_client):
+    from app.agent.tools import CURRENT_AGENT_VERSION
+    client, db = logged_in_client, logged_in_client.app.state.db
+    db.execute("INSERT INTO conversations(mode, model, agent_version) VALUES ('analysis', 'm', 6)")
+    old = db.one("SELECT max(id) AS id FROM conversations")["id"]
+    r = client.get(f"/api/conversations/{old}").json()
+    assert r["agent_version"] == 6 and r["latest_agent_version"] == CURRENT_AGENT_VERSION > 6
