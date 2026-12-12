@@ -92,6 +92,7 @@ window.I18N = {
     confirm_btn: "✅ تأكيد وإرسال", cancel_btn: "إلغاء", expires_in: "ينتهي خلال", sec: "ث",
     confirm_q: "إرسال هذا الأمر إلى MT5 الآن؟", pin_real: "حساب حقيقي: أدخل الرمز السري للتأكيد:",
     tool_get_price: "السعر", tool_get_candles: "الشموع", tool_compute_indicators: "المؤشرات", tool_calc_position_size: "حجم الصفقة", tool_create_alert: "إنشاء تنبيه", tool_list_alerts: "التنبيهات", tool_journal_add: "تسجيل صفقة", tool_journal_stats: "إحصائيات الدفتر", tool_get_account: "الحساب", tool_get_positions: "المراكز", tool_propose_order: "تذكرة أمر", tool_execute_order: "حالة الأمر", tool_scan_market: "مسح السوق", steps: "خطوات", ai_budget: "ميزانية الذكاء الاصطناعي اليومية $ (0 = بدون حد)",
+    updating: "تم تحديث TradeMate - جارٍ إعادة التحميل...",
     checks_failed: "فشلت هذه الشروط", price_ref: "السعر", by_ai_ticket: "اقترحه المساعد", fill: "سعر التنفيذ",
   },
   en: {
@@ -186,6 +187,7 @@ window.I18N = {
     confirm_btn: "✅ Confirm & send", cancel_btn: "Cancel", expires_in: "expires in", sec: "s",
     confirm_q: "Send this order to MT5 now?", pin_real: "REAL account: enter your PIN to confirm:",
     tool_get_price: "Price", tool_get_candles: "Candles", tool_compute_indicators: "Indicators", tool_calc_position_size: "Position size", tool_create_alert: "Create alert", tool_list_alerts: "Alerts", tool_journal_add: "Log trade", tool_journal_stats: "Journal stats", tool_get_account: "Account", tool_get_positions: "Positions", tool_propose_order: "Order ticket", tool_execute_order: "Order status", tool_scan_market: "Market scan", steps: "steps", ai_budget: "AI daily budget $ (0 = no limit)",
+    updating: "TradeMate was updated - reloading...",
     checks_failed: "These checks failed", price_ref: "Price", by_ai_ticket: "proposed by the assistant", fill: "Fill price",
   },
 };

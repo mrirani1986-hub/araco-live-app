@@ -86,7 +86,7 @@ def test_chat_end_to_end(logged_in_client):
         text_response("**الاتجاه**: صاعد"),
         text_response("تحليل الذهب", model="claude-haiku-5-5"),  # title
     ]
-    r = c.post("/api/chat", data={"text": "حلل الذهب على الساعة", "mode": "analysis"})
+    r = c.post("/api/chat", data={"text": "حلل الذهب على الساعة", "mode": "analysis", "async": "true"})
     assert r.status_code == 202, r.text
     started = r.json()
     assert started["status"] == "running"
@@ -115,7 +115,7 @@ def test_chat_end_to_end(logged_in_client):
 def test_chat_job_errors_are_reported(logged_in_client):
     c = logged_in_client
     c.fake.script.append(text_response("", stop="refusal"))
-    started = c.post("/api/chat", data={"text": "x"}).json()
+    started = c.post("/api/chat", data={"text": "x", "async": "true"}).json()
     job = poll_job(c, started["id"])
     assert job["status"] == "error" and job["code"] == 422 and "declined" in job["error"]
     # the question bubble is removed again when the answer fails
@@ -134,11 +134,11 @@ def test_one_answer_at_a_time_per_chat(logged_in_client):
         return real(**kw)
     c.fake.beta.messages.create = slow
     c.fake.script += [text_response("one"), text_response("title")]
-    first = c.post("/api/chat", data={"text": "a"}).json()
+    first = c.post("/api/chat", data={"text": "a", "async": "true"}).json()
     # while it runs, the reopened chat already shows the question (phone reload / sleep)
     msgs = c.get(f"/api/conversations/{first['conversation_id']}").json()["messages"]
     assert [(m["role"], m["text"]) for m in msgs] == [("user", "a")]
-    r = c.post("/api/chat", data={"text": "b", "conversation_id": first["conversation_id"]})
+    r = c.post("/api/chat", data={"text": "b", "conversation_id": first["conversation_id"], "async": "true"})
     assert r.status_code == 409
     gate.set()
     assert poll_job(c, first["id"])["status"] == "done"
@@ -313,3 +313,21 @@ def test_http_request_urls_are_not_logged():
         runpy.run_path(str(__import__("pathlib").Path(__file__).resolve().parents[1] / "run.py"), run_name="__main__")
     for name in ("httpx", "httpx2"):
         assert logging.getLogger(name).getEffectiveLevel() >= logging.WARNING
+
+
+def test_old_app_pages_still_get_the_answer_directly(logged_in_client):
+    """Live bug: a page opened before the update showed an empty bubble (it got a job id)."""
+    c = logged_in_client
+    c.fake.script += [text_response("answer"), text_response("title")]
+    r = c.post("/api/chat", data={"text": "hi"})            # no async flag = old app code
+    assert r.status_code == 200 and r.json()["text"] == "answer"
+
+
+def test_server_and_app_versions_match(logged_in_client):
+    import re
+    from pathlib import Path
+
+    from app import VERSION
+    js = (Path(__file__).resolve().parents[2] / "frontend" / "js" / "app.js").read_text(encoding="utf-8")
+    assert re.search(r'const APP_VERSION = "([^"]+)"', js).group(1) == VERSION
+    assert logged_in_client.get("/api/session").headers["x-trademate-version"] == VERSION

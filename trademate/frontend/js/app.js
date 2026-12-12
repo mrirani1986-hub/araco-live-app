@@ -29,6 +29,19 @@
   function fmtMoney(v) { return Number(v).toLocaleString("en-US", { maximumFractionDigits: 2 }); }
   function fmtCost(v) { return "$" + Number(v || 0).toFixed(Number(v) < 1 ? 4 : 2); }
 
+  // ---------- version check ----------
+  // The PC was updated while this page stayed open? Reload once to get the new app.
+  const APP_VERSION = "6.1";   // keep equal to VERSION in backend/app/__init__.py
+  function checkServerVersion(v) {
+    if (!v || v === APP_VERSION || state.busy) return;
+    let last = null;
+    try { last = sessionStorage.getItem("reloaded_for"); } catch (_) { /* ignore */ }
+    if (last === v) return;                  // already tried once for this version: don't loop
+    try { sessionStorage.setItem("reloaded_for", v); } catch (_) { /* ignore */ }
+    toast(t("updating"), 2000);
+    setTimeout(() => location.reload(), 800);
+  }
+
   // ---------- API ----------
   class ApiError extends Error { constructor(status, detail) { super(detail); this.status = status; } }
 
@@ -38,6 +51,7 @@
     if (opts.form) init.body = opts.form;
     let res;
     try { res = await fetch(path, init); } catch (_) { throw new ApiError(0, t("network_error")); }
+    checkServerVersion(res.headers.get("x-trademate-version"));
     let body = null;
     try { body = await res.json(); } catch (_) { /* empty */ }
     if (!res.ok) {
@@ -299,6 +313,7 @@
     const form = new FormData();
     form.append("text", text);
     form.append("mode", state.mode);
+    form.append("async", "true");               // job mode: live progress (server 6.1+)
     if (state.conversationId) form.append("conversation_id", state.conversationId);
     if (state.image) form.append("image", state.image, "chart.jpg");
     input.value = ""; autoGrow(); clearAttachment();

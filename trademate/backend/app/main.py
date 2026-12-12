@@ -23,6 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
+from . import VERSION as APP_VERSION
 from . import alerts, audit, auth, costs, execution, journal, review, risk_monitor, telegram
 from .agent.loop import Agent, AgentError, friendly_api_error, user_content
 from .agent.tools import (CURRENT_AGENT_VERSION, ToolContext, risk_settings, t_calc_position_size,
@@ -203,6 +204,7 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
                 return JSONResponse({"detail": "Missing app header"}, status_code=403)
         response = await call_next(request)
         h = response.headers
+        h["X-TradeMate-Version"] = APP_VERSION  # the app reloads itself when this changes
         h["Strict-Transport-Security"] = "max-age=31536000"
         h["X-Content-Type-Options"] = "nosniff"
         h["X-Frame-Options"] = "DENY"
@@ -374,6 +376,7 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
                    conversation_id: int | None = Form(None),
                    mode: str = Form("analysis"),
                    wait: bool = Form(False),
+                   job_mode: bool = Form(False, alias="async"),
                    image: UploadFile | None = File(None),
                    _: str = Depends(require_user)):
         if agent is None:
@@ -406,7 +409,9 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
         worker = threading.Thread(target=run_chat_job, name=f"chat-{job['id']}", daemon=True,
                                   args=(job, cid, text, image_file, media_type, first_turn))
         worker.start()
-        if wait:  # old behaviour: answer in the same request (tests, simple clients)
+        if wait or not job_mode:
+            # Answer in the same request: tests, simple clients, and app pages that were
+            # opened before the job mode existed (they'd otherwise show an empty bubble).
             await run_in_threadpool(worker.join)
             if job["status"] == "error":
                 raise HTTPException(job["code"], job["error"])
