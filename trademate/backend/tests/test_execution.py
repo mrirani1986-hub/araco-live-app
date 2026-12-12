@@ -326,3 +326,132 @@ def test_algo_trading_switch_checked_before_confirm(on, acct, settings):
     assert "Algo Trading" in [c["detail"] for c in t["checks"] if not c["ok"]][0]
     acct.trading_permissions = lambda: {"algo_trading": True, "account_trade_allowed": True, "expert_allowed": True}
     assert propose(on, acct, settings, stop_loss=gold_price(acct)["ask"] - 10)["status"] == "proposed"
+
+
+# --- safety fixes 7.1: kill switch when MT5 can't list positions; lost order replies -----------------
+@pytest.fixture
+def no_wait(monkeypatch):
+    monkeypatch.setattr(execution, "_sleep", lambda s: None)
+
+
+def test_kill_switch_when_positions_cant_be_read(on, acct, settings, monkeypatch, no_wait):
+    from app.market import MarketDataError
+    on.set_setting("language", "en")
+    calls = []
+
+    def broken():
+        calls.append(1)
+        raise MarketDataError("Could not read positions (IPC timeout)")
+    monkeypatch.setattr(acct, "positions", broken)
+    n = N()
+    r = execution.kill_switch(on, acct, make_trader(acct), n)          # must not raise
+    assert not execution.enabled(on) and r["trading_enabled"] is False
+    assert r["closed"] == [] and "IPC timeout" in r["positions_error"]
+    assert len(calls) == execution.POSITION_READ_TRIES                 # tried again before giving up
+    assert n.sent[-1][0].startswith("🛑") and "NOTHING was closed" in n.sent[-1][1]
+    row = on.one("SELECT ok FROM audit_log WHERE name='kill_switch' ORDER BY id DESC LIMIT 1")
+    assert row["ok"] == 0
+
+
+def test_kill_switch_retries_then_closes(on, acct, settings, monkeypatch, no_wait):
+    from app.market import MarketDataError
+    real = acct.positions
+    calls = []
+
+    def flaky():
+        calls.append(1)
+        if len(calls) == 1:
+            raise MarketDataError("busy")
+        return real()
+    monkeypatch.setattr(acct, "positions", flaky)
+    r = execution.kill_switch(on, acct, make_trader(acct), N())
+    assert r["positions_error"] is None and len(r["closed"]) == 1 and r["failed"] == []
+
+
+def test_kill_switch_one_close_error_does_not_stop_the_others(on, acct, settings, monkeypatch):
+    t = propose(on, acct, settings, stop_loss=gold_price(acct)["ask"] - 10)
+    execution.confirm(on, acct, make_trader(acct), settings, N(), t["id"])
+    trader = make_trader(acct)
+    real = trader.close_position
+    first = {"done": False}
+
+    def close(ticket):
+        if not first["done"]:
+            first["done"] = True
+            raise RuntimeError("MT5 crashed")
+        return real(ticket)
+    monkeypatch.setattr(trader, "close_position", close)
+    r = execution.kill_switch(on, acct, trader, N())
+    assert len(r["failed"]) == 1 and "MT5 crashed" in r["failed"][0]["message"] and len(r["closed"]) == 1
+
+
+def test_lost_reply_but_order_opened_counts_as_executed(on, acct, settings, monkeypatch, no_wait):
+    t = propose(on, acct, settings, stop_loss=gold_price(acct)["ask"] - 10)
+    trader = make_trader(acct)
+    real = trader.market_order
+
+    def lost(*a):
+        real(*a)                                   # the broker opened it...
+        raise TimeoutError("IPC timeout")          # ...but the reply never came back
+    monkeypatch.setattr(trader, "market_order", lost)
+    before = len(acct.positions())
+    n = N()
+    done = execution.confirm(on, acct, trader, settings, n, t["id"])
+    assert done["status"] == "executed" and "reply was lost" in done["result"]["message"]
+    assert len(acct.positions()) == before + 1 and n.sent[-1][0].startswith("✅")
+
+
+def test_error_with_no_new_position_is_failed(on, acct, settings, monkeypatch, no_wait):
+    t = propose(on, acct, settings, stop_loss=gold_price(acct)["ask"] - 10)
+    trader = make_trader(acct)
+
+    def boom(*a):
+        raise TimeoutError("IPC timeout")
+    monkeypatch.setattr(trader, "market_order", boom)
+    done = execution.confirm(on, acct, trader, settings, N(), t["id"])
+    assert done["status"] == "failed" and "no new position" in done["result"]["message"]
+
+
+def test_no_answer_and_positions_unreadable_is_unknown(on, acct, settings, monkeypatch, no_wait):
+    from app.market import MarketDataError
+    from app.market.trader import OrderResult
+    t = propose(on, acct, settings, stop_loss=gold_price(acct)["ask"] - 10)
+    trader = make_trader(acct)
+    real_positions = acct.positions
+    state = {"sent": False}
+
+    def positions():
+        if state["sent"]:
+            raise MarketDataError("Could not read positions")
+        return real_positions()
+
+    def no_answer(*a):
+        state["sent"] = True
+        return OrderResult(False, "No answer from MT5 (-10005, 'IPC timeout')", uncertain=True)
+    monkeypatch.setattr(acct, "positions", positions)
+    monkeypatch.setattr(trader, "market_order", no_answer)
+    on.set_setting("language", "en")
+    n = N()
+    done = execution.confirm(on, acct, trader, settings, n, t["id"])
+    assert done["status"] == "unknown" and "check MT5 before trying again" in done["result"]["message"]
+    assert n.sent[-1][0].startswith("⚠️")
+    with pytest.raises(execution.ExecutionError, match="unknown"):
+        execution.confirm(on, acct, trader, settings, n, t["id"])          # the same ticket never resends
+
+
+def test_broker_rejection_stays_failed_without_guessing(on, acct, settings, monkeypatch):
+    from app.market.trader import OrderResult
+    t = propose(on, acct, settings, stop_loss=gold_price(acct)["ask"] - 10)
+    trader = make_trader(acct)
+    monkeypatch.setattr(trader, "market_order",
+                        lambda *a: OrderResult(False, "Rejected by broker: No money (code 10019)"))
+    done = execution.confirm(on, acct, trader, settings, N(), t["id"])
+    assert done["status"] == "failed" and "No money" in done["result"]["message"]
+
+
+def test_mt5_no_answer_is_marked_uncertain():
+    m, _ = mt5_trading()
+    m.order_send = lambda req: None
+    m.last_error = lambda: (-10005, "IPC timeout")
+    r = MT5Trader(MT5Provider(symbol_suffix=".m", module=m)).market_order("XAUUSD", "buy", 0.05, 2650.0, None)
+    assert not r.ok and r.uncertain and "No answer" in r.message

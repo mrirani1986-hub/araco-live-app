@@ -21,9 +21,9 @@ Everything is written to the audit log.
 """
 from __future__ import annotations
 
-import math
-
 import json
+import math
+import time
 from datetime import datetime, timedelta, timezone
 
 from . import audit, risk, risk_monitor
@@ -32,6 +32,11 @@ from .market import MarketDataError
 from .market.aliases import canonical
 
 DEFAULT_ALLOWED = ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY"]
+
+# How often to try reading positions again when MT5 doesn't answer (kill switch, order check)
+POSITION_READ_TRIES = 3
+POSITION_READ_PAUSE = 1.0   # seconds between tries
+_sleep = time.sleep          # replaced in tests
 
 
 class ExecutionError(ValueError):
@@ -277,14 +282,25 @@ def confirm(db: Database, provider, trader, settings, notifier, ticket_id: int, 
     if claimed != 1:
         raise ExecutionError("This ticket is already being sent or was changed")
     audit.log(db, "order", "order_confirmed", {"ticket": ticket_id})
+    before = _position_tickets(provider)   # to recognise the new position if MT5's reply is lost
     try:
         res = trader.market_order(t["symbol"], t["direction"], t["volume"], t["sl"], t["tp"])
     except Exception as e:  # never leave a ticket stuck in "sending"
         res = None
         err = f"{type(e).__name__}: {e}"
-    status = "executed" if res and res.ok else "failed"
-    result = ({"message": res.message, "ticket": res.ticket, "price": res.price, "volume": res.volume,
-               "raw": res.raw} if res else {"message": err})
+    if res and res.ok:
+        status = "executed"
+        result = {"message": res.message, "ticket": res.ticket, "price": res.price, "volume": res.volume,
+                  "raw": res.raw}
+    elif res is not None and not res.uncertain:
+        # The broker or MT5's own check clearly said no: nothing was opened.
+        status = "failed"
+        result = {"message": res.message, "ticket": res.ticket, "price": res.price, "volume": res.volume,
+                  "raw": res.raw}
+    else:
+        # No clear answer (error or no reply): the order MAY be open at the broker.
+        # Never call it "failed" without looking - a second try would double the trade.
+        status, result = _settle_uncertain(provider, t, before, err if res is None else res.message)
     db.execute("UPDATE order_tickets SET status=?, result_json=?, executed_at=? WHERE id=?",
                (status, json.dumps(result, default=str), _iso(_utc()), ticket_id))
     audit.log(db, "order", f"order_{status}", {"ticket": ticket_id, **{k: t[k] for k in ("symbol", "direction", "volume", "sl", "tp")}},
@@ -293,29 +309,92 @@ def confirm(db: Database, provider, trader, settings, notifier, ticket_id: int, 
     side = ("شراء" if t["direction"] == "buy" else "بيع") if ar else t["direction"].upper()
     if status == "executed":
         notifier.notify("✅ " + ("تم تنفيذ الأمر" if ar else "Order executed"),
-                        f"{side} {t['volume']} {t['symbol']} @ {res.price} · SL {t['sl']}", url="/#market", tag="order")
+                        f"{side} {t['volume']} {t['symbol']} @ {result.get('price')} · SL {t['sl']}",
+                        url="/#market", tag="order")
+    elif status == "unknown":
+        notifier.notify("⚠️ " + ("الأمر غير مؤكد - افتح MT5" if ar else "Order NOT confirmed - check MT5"),
+                        ("لم يرد MT5. قد يكون المركز مفتوحاً. تحقق في MT5 قبل أن تحاول مرة ثانية."
+                         if ar else "MT5 did not answer. The position may be open. Check MT5 before trying again."),
+                        url="/#market", tag="order")
     else:
         notifier.notify("❌ " + ("فشل الأمر" if ar else "Order failed"), result["message"], url="/#market", tag="order")
     return get(db, ticket_id)
 
 
 def kill_switch(db: Database, provider, trader, notifier) -> dict:
-    """Turn trading OFF, cancel open tickets, close EVERY open position. Always allowed."""
+    """Turn trading OFF, cancel open tickets, close EVERY open position. Always allowed.
+    If MT5 can't list the positions (after a few tries), trading still goes OFF and you are
+    told plainly to close them in MT5 yourself - the kill switch never fails silently."""
     set_enabled(db, False, by="kill_switch")
     db.execute("UPDATE order_tickets SET status='cancelled' WHERE status='proposed'")
-    closed, failed = [], []
+    closed, failed, read_error = [], [], None
     if trader is not None and provider.supports_account:
-        for p in provider.positions():
-            r = trader.close_position(p["ticket"])
-            (closed if r.ok else failed).append({"ticket": p["ticket"], "symbol": p["symbol"], "message": r.message})
-    audit.log(db, "execution", "kill_switch", None, {"closed": closed, "failed": failed}, ok=not failed)
+        positions, read_error = _read_positions(provider)
+        for p in positions or []:
+            try:
+                r = trader.close_position(p["ticket"])
+                ok, message = r.ok, r.message
+            except Exception as e:  # one bad position must not stop the others
+                ok, message = False, f"{type(e).__name__}: {e}"
+            (closed if ok else failed).append({"ticket": p["ticket"], "symbol": p["symbol"], "message": message})
+    audit.log(db, "execution", "kill_switch", None,
+              {"closed": closed, "failed": failed, "positions_error": read_error},
+              ok=not failed and read_error is None)
     ar = db.get_setting("language", "ar") == "ar"
-    msg = (f"أُغلق {len(closed)} مركز، وتم إيقاف التداول." if ar else
-           f"Closed {len(closed)} position(s); trading is OFF.")
+    if read_error:
+        msg = ("تم إيقاف التداول، لكن تعذّرت قراءة المراكز من MT5 ولم يُغلق أي مركز. أغلقها في MT5 الآن."
+               if ar else "Trading is OFF, but MT5 could not list your positions, so NOTHING was closed. "
+                          "Close them in MT5 now.")
+    else:
+        msg = (f"أُغلق {len(closed)} مركز، وتم إيقاف التداول." if ar else
+               f"Closed {len(closed)} position(s); trading is OFF.")
     if failed:
         msg += (" فشل إغلاق: " if ar else " FAILED to close: ") + ", ".join(f["symbol"] for f in failed)
     notifier.notify("🛑 " + ("زر الطوارئ" if ar else "Kill switch"), msg, url="/#market", tag="kill")
-    return {"closed": closed, "failed": failed, "trading_enabled": False}
+    return {"closed": closed, "failed": failed, "trading_enabled": False,
+            "positions_error": read_error, "message": msg}
+
+
+# --- reading positions safely -------------------------------------------------------------------
+def _read_positions(provider) -> tuple[list[dict] | None, str | None]:
+    """Open positions, trying again when MT5 doesn't answer. Returns (positions, None) or (None, error)."""
+    error = None
+    for attempt in range(POSITION_READ_TRIES):
+        if attempt:
+            _sleep(POSITION_READ_PAUSE)
+        try:
+            return provider.positions(), None
+        except Exception as e:  # MarketDataError, or the MT5 bridge itself failing
+            error = str(e) or type(e).__name__
+    return None, error
+
+
+def _position_tickets(provider) -> set | None:
+    if not getattr(provider, "supports_account", False):
+        return None
+    try:
+        return {p["ticket"] for p in provider.positions()}
+    except Exception:
+        return None
+
+
+def _settle_uncertain(provider, t: dict, before: set | None, error: str) -> tuple[str, dict]:
+    """MT5 gave no clear answer to the order. Look at the open positions to see what happened:
+    a NEW position with this symbol, direction and volume -> executed; positions readable and
+    none new -> failed; can't tell -> "unknown" (the app tells you to check MT5 first)."""
+    positions, read_error = _read_positions(provider)
+    if positions is not None and before is not None:
+        for p in positions:
+            if (p["ticket"] not in before and p["direction"] == t["direction"]
+                    and _symbol_allowed(p["symbol"], [canonical(t["symbol"])])
+                    and abs((p["volume"] or 0) - (t["volume"] or 0)) < 1e-9):
+                return "executed", {"message": f"Executed (MT5's reply was lost; found the new position): {error}",
+                                    "ticket": p["ticket"], "price": p.get("price_open"), "volume": p["volume"],
+                                    "raw": None}
+        return "failed", {"message": f"{error} - MT5 shows no new position, so nothing was opened."}
+    return "unknown", {"message": f"{error} - MT5 did not answer and the positions could not be read. "
+                                  "The position MAY be open: check MT5 before trying again."
+                                  + (f" ({read_error})" if read_error else "")}
 
 
 def status(db: Database, provider, trader, settings) -> dict:

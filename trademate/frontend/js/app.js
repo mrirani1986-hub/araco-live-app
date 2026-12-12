@@ -31,7 +31,7 @@
 
   // ---------- version check ----------
   // The PC was updated while this page stayed open? Reload once to get the new app.
-  const APP_VERSION = "7.0";   // keep equal to VERSION in backend/app/__init__.py
+  const APP_VERSION = "7.1";   // keep equal to VERSION in backend/app/__init__.py
   function checkServerVersion(v) {
     if (!v || v === APP_VERSION || state.busy) return;
     let last = null;
@@ -738,7 +738,8 @@
     if (!confirm(t("kill_confirm"))) return;
     try {
       const r = await api("/api/kill-switch", { method: "POST" });
-      toast(`🛑 ${t("kill_done")}: ${r.closed.length}` + (r.failed.length ? ` · ✗ ${r.failed.map(f => f.symbol).join(", ")}` : ""), 6000);
+      if (r.positions_error) toast(`🛑 ${r.message}`, 15000);   // nothing closed: say so plainly
+      else toast(`🛑 ${t("kill_done")}: ${r.closed.length}` + (r.failed.length ? ` · ✗ ${r.failed.map(f => f.symbol).join(", ")}` : ""), 6000);
     } catch (e) { toast(e.message, 6000); }
     loadTrading(); loadAccount();
   });

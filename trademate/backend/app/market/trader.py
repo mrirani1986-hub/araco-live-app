@@ -29,6 +29,9 @@ class OrderResult:
     price: float | None = None     # fill price
     volume: float | None = None
     raw: dict | None = None
+    # True when MT5 gave no answer to order_send: the order MAY have reached the broker.
+    # execution.confirm then checks the open positions before calling it failed.
+    uncertain: bool = False
 
 
 class MT5Trader:
@@ -55,7 +58,7 @@ class MT5Trader:
             return OrderResult(False, f"Broker check failed: {comment}", raw={"check": str(check)})
         res = m.order_send(request)
         if res is None:
-            return OrderResult(False, f"No answer from MT5 ({m.last_error()})")
+            return OrderResult(False, f"No answer from MT5 ({m.last_error()})", uncertain=True)
         if res.retcode not in (m.TRADE_RETCODE_DONE, m.TRADE_RETCODE_PLACED):
             return OrderResult(False, f"Rejected by broker: {res.comment} (code {res.retcode})",
                                raw={"retcode": res.retcode, "comment": res.comment})
