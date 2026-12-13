@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0f14">
+  <meta name="color-scheme" content="dark">
+  <title>TradeMate</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <!-- Login: password + PIN -->
+  <section id="screen-login" class="screen auth" hidden>
+    <div class="auth-card">
+      <img src="icons/icon-192.png" alt="" class="logo">
+      <h1>TradeMate</h1>
+      <p class="muted" data-i18n="login_sub"></p>
+      <form id="login-form" autocomplete="on">
+        <label><span data-i18n="password"></span>
+          <input type="password" name="password" autocomplete="current-password" required></label>
+        <label><span data-i18n="pin"></span>
+          <input type="password" name="pin" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" required></label>
+        <button type="submit" class="btn primary" data-i18n="login"></button>
+        <p class="error" id="login-error" role="alert"></p>
+      </form>
+      <button class="link lang-toggle" type="button" data-i18n="other_lang"></button>
+    </div>
+  </section>
+
+  <!-- PIN lock -->
+  <section id="screen-lock" class="screen auth" hidden>
+    <div class="auth-card">
+      <img src="icons/icon-192.png" alt="" class="logo">
+      <h2 data-i18n="locked"></h2>
+      <form id="unlock-form">
+        <input type="password" name="pin" inputmode="numeric" pattern="[0-9]*" maxlength="8"
+               class="pin-input" autocomplete="off" required data-i18n-ph="pin">
+        <button type="submit" class="btn primary" data-i18n="unlock"></button>
+        <p class="error" id="unlock-error" role="alert"></p>
+      </form>
+    </div>
+  </section>
+
+  <!-- Main app -->
+  <section id="screen-app" class="screen" hidden>
+    <header class="topbar">
+      <button class="icon-btn" id="btn-history" type="button" data-i18n-label="history">
+        <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+      </button>
+      <div class="title-wrap">
+        <div class="title" id="top-title">TradeMate</div>
+        <div class="subtitle" id="top-sub"></div>
+      </div>
+      <button class="icon-btn" id="btn-new" type="button" data-i18n-label="new_chat">
+        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+    </header>
+
+    <!-- Chat tab -->
+    <main id="tab-chat" class="tab">
+      <div id="messages" class="messages" aria-live="polite"></div>
+      <div id="empty-chat" class="empty">
+        <h2 data-i18n="welcome"></h2>
+        <p class="muted" data-i18n="welcome_sub"></p>
+        <div class="mode-pick" role="radiogroup">
+          <button type="button" class="mode-btn active" data-mode="analysis">
+            <strong data-i18n="mode_analysis"></strong><span data-i18n="mode_analysis_sub"></span></button>
+          <button type="button" class="mode-btn" data-mode="quick">
+            <strong data-i18n="mode_quick"></strong><span data-i18n="mode_quick_sub"></span></button>
+        </div>
+        <div class="suggestions" id="suggestions"></div>
+      </div>
+      <form id="composer" class="composer">
+        <div id="attach-preview" class="attach-preview" hidden>
+          <img alt=""><button type="button" class="remove" data-i18n-label="remove">×</button>
+        </div>
+        <div class="composer-row">
+          <label class="icon-btn" data-i18n-label="attach">
+            <input type="file" id="file-input" accept="image/*" hidden>
+            <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/></svg>
+          </label>
+          <textarea id="input" rows="1" dir="auto" data-i18n-ph="ask_ph" enterkeyhint="send"></textarea>
+          <button type="button" class="icon-btn" id="btn-mic" data-i18n-label="voice">
+            <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+          </button>
+          <button type="submit" class="icon-btn send" id="btn-send" data-i18n-label="send">
+            <svg viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-2-7z"/></svg>
+          </button>
+        </div>
+      </form>
+    </main>
+
+    <!-- Journal tab (Phase 3) -->
+    <main id="tab-journal" class="tab" hidden>
+      <div class="scroll">
+        <div class="seg" role="tablist" id="period-seg">
+          <button type="button" data-period="week" data-i18n="p_week"></button>
+          <button type="button" data-period="month" data-i18n="p_month"></button>
+          <button type="button" data-period="all" class="active" data-i18n="p_all"></button>
+        </div>
+
+        <section class="card">
+          <div id="j-stats" class="stats six"></div>
+          <p class="muted small" id="j-stats-note"></p>
+        </section>
+
+        <section class="card">
+          <h3 data-i18n="equity_curve"></h3>
+          <div class="chart" id="j-chart"></div>
+          <div class="tooltip" id="j-tip" hidden></div>
+        </section>
+
+        <section class="card">
+          <h3 data-i18n="by_setup"></h3>
+          <div id="j-setups"></div>
+        </section>
+
+        <section class="card">
+          <h3 data-i18n="weekly_review"></h3>
+          <label class="check"><input type="checkbox" id="j-auto"> <span data-i18n="review_auto"></span></label>
+          <div id="j-review" class="review"></div>
+          <button class="btn primary" type="button" id="btn-review" data-i18n="review_now"></button>
+        </section>
+
+        <section class="card">
+          <details id="j-form-wrap">
+            <summary><h3 class="inline" id="j-form-title" data-i18n="log_trade"></h3></summary>
+            <form id="j-form" class="grid">
+              <label><span data-i18n="symbol"></span><input name="symbol" list="symbol-list" value="XAUUSD" required></label>
+              <label><span data-i18n="direction"></span>
+                <select name="direction"><option value="buy" data-i18n="buy"></option><option value="sell" data-i18n="sell"></option></select></label>
+              <label><span data-i18n="entry"></span><input name="entry" type="number" step="any" inputmode="decimal" required></label>
+              <label><span data-i18n="stop_loss"></span><input name="stop_loss" type="number" step="any" inputmode="decimal"></label>
+              <label><span data-i18n="take_profit"></span><input name="take_profit" type="number" step="any" inputmode="decimal"></label>
+              <label><span data-i18n="lots"></span><input name="lots" type="number" step="any" inputmode="decimal"></label>
+              <label><span data-i18n="exit_price"></span><input name="exit_price" type="number" step="any" inputmode="decimal"></label>
+              <label><span data-i18n="pnl_opt"></span><input name="pnl_money" type="number" step="any" inputmode="decimal"></label>
+              <label><span data-i18n="opened_at"></span><input name="opened_at" type="datetime-local"></label>
+              <label><span data-i18n="closed_at"></span><input name="closed_at" type="datetime-local"></label>
+              <label class="span2"><span data-i18n="setup"></span><select name="setup" id="j-setup-select"></select></label>
+              <label class="span2"><span data-i18n="notes"></span><textarea name="notes" rows="3" dir="auto"></textarea></label>
+              <label class="span2"><span data-i18n="screenshot"></span><input name="screenshot" type="file" accept="image/*"></label>
+              <label class="check span2" id="j-remove-shot" hidden><input type="checkbox" name="remove_screenshot" value="1"> <span data-i18n="remove_shot"></span></label>
+              <p class="muted small span2" data-i18n="open_hint"></p>
+              <button class="btn primary" type="submit" data-i18n="save"></button>
+              <button class="btn" type="button" id="j-cancel" data-i18n="cancel"></button>
+            </form>
+            <p class="small" id="j-msg"></p>
+          </details>
+        </section>
+
+        <section class="card">
+          <h3><span data-i18n="trades"></span> <span class="count" id="j-count"></span></h3>
+          <button class="btn small-btn" type="button" id="btn-import" data-i18n="import_mt5" hidden></button>
+          <ul class="trade-list" id="j-trades"></ul>
+        </section>
+
+        <section class="card">
+          <details>
+            <summary><h3 class="inline" data-i18n="setup_list"></h3></summary>
+            <p class="muted small" data-i18n="setup_list_hint"></p>
+            <textarea id="j-setups-edit" rows="6" dir="auto"></textarea>
+            <button class="btn" type="button" id="btn-setups-save" data-i18n="save"></button>
+          </details>
+        </section>
+      </div>
+    </main>
+
+    <!-- Alerts tab (Phase 2) -->
+    <main id="tab-alerts" class="tab" hidden>
+      <div class="scroll">
+        <section class="card">
+          <h3 data-i18n="notifications"></h3>
+          <p class="small" id="push-status"></p>
+          <div class="row-btns two">
+            <button class="btn primary" type="button" id="btn-push" data-i18n="enable_push"></button>
+            <button class="btn" type="button" id="btn-test-notify" data-i18n="send_test"></button>
+          </div>
+          <details class="tg">
+            <summary data-i18n="telegram_backup"></summary>
+            <p class="small" id="tg-status"></p>
+            <ol class="small steps">
+              <li data-i18n="tg_step1"></li>
+              <li data-i18n="tg_step2"></li>
+              <li data-i18n="tg_step3"></li>
+            </ol>
+            <div class="row">
+              <button class="btn" type="button" id="btn-tg-connect" data-i18n="tg_connect"></button>
+              <select id="tg-mode" data-i18n-label="tg_mode">
+                <option value="fallback" data-i18n="tg_fallback"></option>
+                <option value="always" data-i18n="tg_always"></option>
+                <option value="off" data-i18n="tg_off"></option>
+              </select>
+            </div>
+          </details>
+        </section>
+
+        <section class="card">
+          <h3 data-i18n="new_alert"></h3>
+          <form id="alert-form" class="grid">
+            <label><span data-i18n="symbol"></span><input name="symbol" list="symbol-list" value="XAUUSD" required></label>
+            <label><span data-i18n="alert_kind"></span>
+              <select name="kind">
+                <option value="price" data-i18n="k_price"></option>
+                <option value="rsi" data-i18n="k_rsi"></option>
+                <option value="macd_cross" data-i18n="k_macd"></option>
+                <option value="ema_cross" data-i18n="k_ema"></option>
+                <option value="price_vs_ema" data-i18n="k_pve"></option>
+              </select></label>
+            <label data-kinds="price" class="span2"><span data-i18n="level"></span>
+              <input name="level" type="number" step="any" inputmode="decimal"></label>
+            <label data-kinds="rsi macd_cross ema_cross price_vs_ema"><span data-i18n="timeframe"></span>
+              <select name="timeframe">
+                <option>M5</option><option>M15</option><option>M30</option><option selected>H1</option>
+                <option>H4</option><option>D1</option><option>W1</option>
+              </select></label>
+            <label data-kinds="rsi price_vs_ema"><span data-i18n="condition"></span>
+              <select name="op"><option value="above" data-i18n="above"></option><option value="below" data-i18n="below"></option></select></label>
+            <label data-kinds="rsi"><span data-i18n="rsi_value"></span>
+              <input name="value" type="number" step="any" inputmode="decimal" value="70"></label>
+            <label data-kinds="macd_cross ema_cross"><span data-i18n="direction"></span>
+              <select name="direction"><option value="bullish" data-i18n="bullish"></option><option value="bearish" data-i18n="bearish"></option></select></label>
+            <label data-kinds="ema_cross"><span data-i18n="fast_ema"></span><input name="fast" type="number" inputmode="numeric" value="20"></label>
+            <label data-kinds="ema_cross"><span data-i18n="slow_ema"></span><input name="slow" type="number" inputmode="numeric" value="50"></label>
+            <label data-kinds="price_vs_ema"><span data-i18n="ema_period"></span><input name="period" type="number" inputmode="numeric" value="200"></label>
+            <label class="span2"><span data-i18n="note_opt"></span><input name="note" maxlength="300"></label>
+            <button class="btn primary span2" type="submit" data-i18n="create_alert"></button>
+          </form>
+          <p class="small" id="alert-msg"></p>
+        </section>
+
+        <section class="card">
+          <h3><span data-i18n="active_alerts"></span> <span class="count" id="active-count"></span></h3>
+          <ul class="alert-list" id="active-alerts"></ul>
+        </section>
+        <section class="card">
+          <h3 data-i18n="triggered_alerts"></h3>
+          <ul class="alert-list" id="triggered-alerts"></ul>
+        </section>
+        <section class="card">
+          <h3 data-i18n="notif_history"></h3>
+          <div class="audit" id="notif-history"></div>
+        </section>
+      </div>
+    </main>
+
+    <!-- Market tab: quick price + risk calculator -->
+    <main id="tab-market" class="tab" hidden>
+      <div class="scroll">
+        <!-- Trading (Phase 5) -->
+        <section class="card" id="trade-card" hidden>
+          <div class="trade-head">
+            <h3><span data-i18n="trading"></span> <span id="exec-badge"></span></h3>
+            <button class="btn small-btn" type="button" id="btn-exec-toggle"></button>
+          </div>
+          <button class="btn kill" type="button" id="btn-kill" data-i18n="kill_switch"></button>
+          <p class="muted small" data-i18n="kill_hint"></p>
+          <details id="order-wrap">
+            <summary><h3 class="inline" data-i18n="new_order"></h3></summary>
+            <form id="order-form" class="grid">
+              <label><span data-i18n="symbol"></span><select name="symbol" id="order-symbol"></select></label>
+              <label><span data-i18n="direction"></span>
+                <select name="direction"><option value="buy" data-i18n="buy"></option><option value="sell" data-i18n="sell"></option></select></label>
+              <label><span data-i18n="stop_loss"></span><input name="stop_loss" type="number" step="any" inputmode="decimal" required></label>
+              <label><span data-i18n="take_profit"></span><input name="take_profit" type="number" step="any" inputmode="decimal"></label>
+              <label><span data-i18n="risk_pct"></span><input name="risk_percent" type="number" step="any" inputmode="decimal"></label>
+              <label><span data-i18n="lots_opt"></span><input name="volume" type="number" step="any" inputmode="decimal"></label>
+              <p class="muted small span2" data-i18n="order_hint"></p>
+              <button class="btn primary span2" type="submit" data-i18n="prepare_ticket"></button>
+            </form>
+          </details>
+          <div id="tickets"></div>
+          <details>
+            <summary><h3 class="inline" data-i18n="allowed_symbols"></h3></summary>
+            <p class="muted small" data-i18n="allowed_hint"></p>
+            <input id="allowed-edit" dir="ltr">
+            <button class="btn" type="button" id="btn-allowed-save" data-i18n="save"></button>
+          </details>
+        </section>
+
+        <!-- Account (Phase 4, read-only) -->
+        <section class="card" id="acct-card">
+          <h3><span data-i18n="account"></span> <span id="acct-badge"></span></h3>
+          <div id="acct-summary" class="stats six"></div>
+          <p class="muted small" id="acct-note"></p>
+        </section>
+        <section class="card warn-card" id="risk-card" hidden>
+          <h3 data-i18n="risk_warnings"></h3>
+          <ul class="risk-list" id="risk-list"></ul>
+        </section>
+        <section class="card" id="pos-card">
+          <h3><span data-i18n="open_positions"></span> <span class="count" id="pos-count"></span></h3>
+          <ul class="pos-list" id="pos-list"></ul>
+          <p class="muted small" id="pos-risk"></p>
+        </section>
+        <section class="card">
+          <h3 data-i18n="price_check"></h3>
+          <form id="price-form" class="row">
+            <input name="symbol" list="symbol-list" value="XAUUSD" autocapitalize="characters" required>
+            <button class="btn" type="submit" data-i18n="get_price"></button>
+          </form>
+          <div id="price-out" class="price-out"></div>
+        </section>
+        <section class="card">
+          <h3 data-i18n="risk_calc"></h3>
+          <form id="risk-form" class="grid">
+            <label><span data-i18n="symbol"></span><input name="symbol" list="symbol-list" value="XAUUSD" required></label>
+            <label><span data-i18n="balance"></span><input name="balance" type="number" step="any" inputmode="decimal"></label>
+            <label><span data-i18n="risk_pct"></span><input name="risk_percent" type="number" step="any" inputmode="decimal"></label>
+            <label><span data-i18n="entry"></span><input name="entry" type="number" step="any" inputmode="decimal" required></label>
+            <label><span data-i18n="stop_loss"></span><input name="stop_loss" type="number" step="any" inputmode="decimal" required></label>
+            <label><span data-i18n="take_profit"></span><input name="take_profit" type="number" step="any" inputmode="decimal"></label>
+            <button class="btn primary span2" type="submit" data-i18n="calculate"></button>
+          </form>
+          <div id="risk-out"></div>
+        </section>
+        <datalist id="symbol-list"></datalist>
+      </div>
+    </main>
+
+    <!-- Settings tab -->
+    <main id="tab-settings" class="tab" hidden>
+      <div class="scroll">
+        <section class="card">
+          <h3 data-i18n="api_cost"></h3>
+          <div id="cost-out" class="stats"></div>
+          <p class="muted small" data-i18n="cost_note"></p>
+        </section>
+        <section class="card">
+          <h3 data-i18n="risk_defaults"></h3>
+          <form id="settings-form" class="grid">
+            <label><span data-i18n="paper_balance"></span><input name="paper_balance" type="number" step="any" inputmode="decimal"></label>
+            <label><span data-i18n="default_risk"></span><input name="default_risk_percent" type="number" step="any" inputmode="decimal"></label>
+            <label><span data-i18n="max_risk"></span><input name="max_risk_percent" type="number" step="any" inputmode="decimal"></label>
+            <label><span data-i18n="max_total_risk"></span><input name="max_total_risk_percent" type="number" step="any" inputmode="decimal"></label>
+            <label><span data-i18n="max_daily_loss"></span><input name="max_daily_loss_percent" type="number" step="any" inputmode="decimal"></label>
+            <label><span data-i18n="max_positions"></span><input name="max_open_positions" type="number" step="1" inputmode="numeric"></label>
+            <label class="span2"><span data-i18n="ai_budget"></span><input name="ai_daily_budget" type="number" step="0.5" min="0" inputmode="decimal"></label>
+            <label class="check span2"><input type="checkbox" name="risk_notifications"> <span data-i18n="risk_notif"></span></label>
+            <label class="check span2"><input type="checkbox" name="auto_import_mt5"> <span data-i18n="auto_import"></span></label>
+            <button class="btn primary span2" type="submit" data-i18n="save"></button>
+          </form>
+          <p class="ok small" id="settings-msg"></p>
+        </section>
+        <section class="card">
+          <h3 data-i18n="system"></h3>
+          <dl id="system-out" class="kv"></dl>
+        </section>
+        <section class="card warn-card">
+          <h3 data-i18n="security"></h3>
+          <ul class="tips">
+            <li data-i18n="tip_withdraw"></li>
+            <li data-i18n="tip_ip"></li>
+            <li data-i18n="tip_keys"></li>
+          </ul>
+        </section>
+        <section class="card">
+          <h3 data-i18n="audit"></h3>
+          <div id="audit-out" class="audit"></div>
+        </section>
+        <section class="card row-btns">
+          <button class="btn lang-toggle" type="button" data-i18n="other_lang"></button>
+          <button class="btn" type="button" id="btn-lock" data-i18n="lock_now"></button>
+          <button class="btn danger" type="button" id="btn-logout" data-i18n="logout"></button>
+        </section>
+      </div>
+    </main>
+
+    <nav class="tabbar">
+      <button type="button" data-tab="chat" class="active">
+        <svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/></svg><span data-i18n="tab_chat"></span></button>
+      <button type="button" data-tab="journal">
+        <svg viewBox="0 0 24 24"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11M9 8h6"/></svg><span data-i18n="tab_journal"></span></button>
+      <button type="button" data-tab="alerts">
+        <svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21a2 2 0 0 0 4 0"/></svg><span data-i18n="tab_alerts"></span></button>
+      <button type="button" data-tab="market">
+        <svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/></svg><span data-i18n="tab_market"></span></button>
+      <button type="button" data-tab="settings">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg><span data-i18n="tab_settings"></span></button>
+    </nav>
+
+    <!-- Chat history drawer -->
+    <div id="drawer" class="drawer" hidden>
+      <div class="drawer-panel">
+        <h3 data-i18n="history"></h3>
+        <ul id="conv-list"></ul>
+      </div>
+      <button class="drawer-bg" type="button" data-i18n-label="close"></button>
+    </div>
+  </section>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script src="js/i18n.js"></script>
+  <script src="js/md.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

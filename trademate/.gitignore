@@ -1,0 +1,9 @@
+# Secrets and local data - never commit these
+backend/.env
+backend/data/
+*.key
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
