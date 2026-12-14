@@ -1,0 +1,199 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="launcher_name" translatable="false">مصروفي</string>
+    <string name="app_name">مصروفي</string>
+
+    <string name="tab_home">الرئيسية</string>
+    <string name="tab_bills">الفواتير</string>
+    <string name="tab_reports">التقارير</string>
+    <string name="tab_history">السجل</string>
+    <string name="tab_settings">الإعدادات</string>
+
+    <string name="usd">دولار</string>
+    <string name="lbp">ليرة</string>
+    <string name="lbp_symbol">ل.ل</string>
+
+    <string name="cat_rent">إيجار</string>
+    <string name="cat_electricity">كهرباء الدولة</string>
+    <string name="cat_generator">اشتراك المولّد</string>
+    <string name="cat_internet">إنترنت</string>
+    <string name="cat_phone">تشريج الهاتف</string>
+    <string name="cat_water">مياه</string>
+    <string name="cat_fuel">بنزين</string>
+    <string name="cat_groceries">بقالة وسوبرماركت</string>
+    <string name="cat_restaurants">مطاعم</string>
+    <string name="cat_transport">مواصلات</string>
+    <string name="cat_health">صيدلية وصحة</string>
+    <string name="cat_family">العائلة</string>
+    <string name="cat_debts">ديون وقروض</string>
+    <string name="cat_shopping">تسوّق</string>
+    <string name="cat_other">أخرى</string>
+
+    <string name="income_salary">الراتب</string>
+    <string name="income_carry">رصيد مُرحّل</string>
+    <string name="income_extra">دخل إضافي</string>
+
+    <string name="add_expense">إضافة مصروف</string>
+    <string name="edit_expense">تعديل المصروف</string>
+    <string name="add_income">إضافة دخل</string>
+    <string name="edit_income">تعديل الدخل</string>
+    <string name="income_note_hint">مثلاً: مكافأة، عمل إضافي</string>
+    <string name="amount">المبلغ</string>
+    <string name="note_optional">ملاحظة (اختياري)</string>
+    <string name="today">اليوم</string>
+    <string name="take_photo">تصوير الفاتورة</string>
+    <string name="pick_photo">اختيار صورة</string>
+    <string name="receipt">صورة الإيصال</string>
+    <string name="remove_photo">إزالة الصورة</string>
+    <string name="save">حفظ</string>
+    <string name="cancel">إلغاء</string>
+    <string name="ok">موافق</string>
+    <string name="delete">حذف</string>
+    <string name="undo">تراجع</string>
+    <string name="disable">إيقاف</string>
+    <string name="all">الكل</string>
+    <string name="total">المجموع</string>
+    <string name="name">الاسم</string>
+    <string name="icon">الأيقونة</string>
+    <string name="color">اللون</string>
+    <string name="category">الفئة</string>
+    <string name="days">يوم</string>
+    <string name="off">متوقف</string>
+
+    <string name="delete_expense_q">حذف هذا المصروف؟</string>
+    <string name="delete_expense_text">يمكنك التراجع مباشرة بعد الحذف.</string>
+    <string name="expense_deleted">تم حذف المصروف</string>
+    <string name="income_deleted">تم حذف الدخل</string>
+    <string name="bill_deleted">تم حذف الفاتورة</string>
+
+    <string name="remaining_balance">الرصيد المتبقي</string>
+    <string name="spent_so_far">المصروف حتى الآن</string>
+    <string name="income_total">الدخل</string>
+    <string name="days_left">الأيام المتبقية</string>
+    <string name="daily_allowance">المسموح يومياً</string>
+    <string name="unpaid_bills_count">فواتير غير مدفوعة: %1$d</string>
+    <string name="after_bills">بعد دفع الفواتير</string>
+    <string name="today_spending">مصروف اليوم</string>
+    <string name="over_allowance_warning">تجاوزت المسموح اليومي بـ %1$s. حاول تخفيف المصاريف في الأيام القادمة.</string>
+    <string name="recent_transactions">آخر العمليات</string>
+    <string name="no_transactions">لا توجد عمليات بعد. اضغط + لإضافة أول مصروف.</string>
+    <string name="cycle_ended_banner">انتهت الدورة الحالية. هل قبضت راتبك؟ اضغط هنا لبدء دورة جديدة.</string>
+
+    <string name="got_paid">قبضت راتبي</string>
+    <string name="got_paid_text">ستبدأ دورة جديدة من التاريخ المحدد حتى اليوم السابق ليوم القبض التالي.</string>
+    <string name="salary_amount">مبلغ الراتب</string>
+    <string name="cycle_start_date">تاريخ بدء الدورة</string>
+    <string name="carry_over">ترحيل الرصيد المتبقي</string>
+    <string name="start_cycle">ابدأ الدورة</string>
+
+    <string name="fixed_bills">الفواتير الشهرية الثابتة</string>
+    <string name="add_bill">إضافة فاتورة</string>
+    <string name="edit_bill">تعديل الفاتورة</string>
+    <string name="bill_name">اسم الفاتورة</string>
+    <string name="due_day">يوم الاستحقاق (1–31)</string>
+    <string name="bill_active">فعّالة</string>
+    <string name="bill_inactive">غير فعّالة</string>
+    <string name="due_on">تستحق في %1$s</string>
+    <string name="paid">مدفوعة</string>
+    <string name="mark_paid">ادفع</string>
+    <string name="unpaid_total">مجموع غير المدفوع</string>
+    <string name="no_bills">لا توجد فواتير ثابتة. أضف الإيجار والمولّد والإنترنت…</string>
+    <string name="unpay_q">إلغاء الدفع؟</string>
+    <string name="unpay_text">سيتم حذف المصروف الذي أُنشئ لهذه الفاتورة وتعود غير مدفوعة.</string>
+    <string name="unpay">إلغاء الدفع</string>
+
+    <string name="cycle">الدورة</string>
+    <string name="all_cycles">كل الدورات</string>
+    <string name="spent">المصروف</string>
+    <string name="remaining">المتبقي</string>
+    <string name="by_category">حسب الفئة</string>
+    <string name="per_day">المصروف اليومي</string>
+    <string name="avg_per_day">المعدل اليومي</string>
+    <string name="top5">أعلى ٥ فئات</string>
+    <string name="compare_cycles">مقارنة الدورات</string>
+    <string name="vs_previous">مقارنة بالدورة السابقة</string>
+    <string name="this_cycle">هذه</string>
+    <string name="previous_cycle">السابقة</string>
+    <string name="no_previous_cycle">لا توجد دورة سابقة للمقارنة بعد.</string>
+    <string name="no_expenses_cycle">لا مصاريف في هذه الدورة.</string>
+
+    <string name="search_notes">ابحث في الملاحظات…</string>
+    <string name="no_results">لا نتائج.</string>
+    <string name="export_csv">تصدير CSV</string>
+    <string name="share_csv">مشاركة ملف CSV</string>
+
+    <string name="general">عام</string>
+    <string name="language">اللغة</string>
+    <string name="main_currency">العملة الرئيسية</string>
+    <string name="exchange_rate">سعر الصرف</string>
+    <string name="rate_hint">كم ليرة مقابل 1 دولار</string>
+    <string name="categories">الفئات</string>
+    <string name="categories_sub">تعديل الأسماء والأيقونات والألوان</string>
+    <string name="add_category">إضافة فئة</string>
+    <string name="edit_category">تعديل الفئة</string>
+    <string name="delete_category_q">حذف الفئة؟</string>
+    <string name="delete_category_text">ستُنقل المصاريف والفواتير التابعة لها إلى فئة \"أخرى\".</string>
+    <string name="salary_cycle">الراتب والدورة</string>
+    <string name="salary">الراتب</string>
+    <string name="salary_note">يُستخدم عند بدء كل دورة جديدة.</string>
+    <string name="monthly_salary">الراتب الشهري</string>
+    <string name="payday">يوم القبض</string>
+    <string name="payday_value">يوم %1$d من كل شهر</string>
+    <string name="payday_hint">يوم القبض في الشهر (1–31)</string>
+    <string name="notifications">الإشعارات</string>
+    <string name="bill_reminders">تذكير بالفواتير</string>
+    <string name="notify_due_day">تذكير يوم الاستحقاق</string>
+    <string name="notify_before">تذكير مسبق</string>
+    <string name="days_before_value">قبل %1$d يوم</string>
+    <string name="notify_time">وقت التذكير</string>
+    <string name="security">الأمان</string>
+    <string name="app_lock">قفل التطبيق</string>
+    <string name="change_pin">تغيير الرمز</string>
+    <string name="use_fingerprint">فتح بالبصمة</string>
+    <string name="set_pin">تعيين رمز PIN</string>
+    <string name="pin_hint">من 4 إلى 8 أرقام</string>
+    <string name="pin">الرمز</string>
+    <string name="confirm_pin">تأكيد الرمز</string>
+    <string name="disable_lock_q">إيقاف قفل التطبيق؟</string>
+    <string name="disable_lock_text">سيُفتح التطبيق بدون رمز.</string>
+    <string name="data">البيانات</string>
+    <string name="export_cycle_csv">تصدير الدورة الحالية (CSV)</string>
+    <string name="export_all_csv">تصدير كل البيانات (CSV)</string>
+    <string name="backup">نسخة احتياطية كاملة</string>
+    <string name="backup_sub">ملف واحد يشمل صور الإيصالات</string>
+    <string name="backup_ok">تم حفظ النسخة الاحتياطية</string>
+    <string name="backup_fail">فشل حفظ النسخة الاحتياطية</string>
+    <string name="restore">استعادة</string>
+    <string name="restore_sub">استبدال كل البيانات بنسخة احتياطية</string>
+    <string name="restore_q">استعادة النسخة الاحتياطية؟</string>
+    <string name="restore_text">سيتم استبدال كل البيانات الحالية بمحتوى الملف.</string>
+    <string name="restore_ok">تمت الاستعادة بنجاح</string>
+    <string name="restore_fail">الملف غير صالح أو تالف</string>
+    <string name="restore_from_backup">استعادة من نسخة احتياطية</string>
+    <string name="version">الإصدار %1$s</string>
+
+    <string name="welcome">أهلاً بك في مصروفي</string>
+    <string name="welcome_text">تتبّع مصاريفك من يوم القبض حتى آخر الشهر، واعرف دائماً كم بقي معك وكم يمكنك أن تصرف يومياً.</string>
+    <string name="start">ابدأ</string>
+
+    <string name="unlock_title">فتح مصروفي</string>
+    <string name="use_pin">استخدم الرمز</string>
+    <string name="enter_pin">أدخل الرمز</string>
+    <string name="wrong_pin">رمز خاطئ</string>
+
+    <string name="notif_channel">تذكير الفواتير</string>
+    <string name="notif_title">تذكير بفاتورة</string>
+    <string name="notif_due_today">فاتورة %1$s (%2$s) تستحق اليوم</string>
+    <string name="notif_due_in">فاتورة %1$s (%2$s) تستحق بعد %3$d يوم</string>
+
+    <string name="csv_date">التاريخ</string>
+    <string name="csv_type">النوع</string>
+    <string name="csv_category">الفئة</string>
+    <string name="csv_amount">المبلغ</string>
+    <string name="csv_currency">العملة</string>
+    <string name="csv_amount_usd">المبلغ بالدولار</string>
+    <string name="csv_amount_lbp">المبلغ بالليرة</string>
+    <string name="csv_note">ملاحظة</string>
+    <string name="csv_cycle">بداية الدورة</string>
+    <string name="csv_expense">مصروف</string>
+</resources>

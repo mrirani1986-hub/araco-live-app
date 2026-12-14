@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Masrofi</string>
+
+    <string name="tab_home">Home</string>
+    <string name="tab_bills">Bills</string>
+    <string name="tab_reports">Reports</string>
+    <string name="tab_history">History</string>
+    <string name="tab_settings">Settings</string>
+
+    <string name="usd">US Dollar</string>
+    <string name="lbp">LBP</string>
+    <string name="lbp_symbol">LBP</string>
+
+    <string name="cat_rent">Rent</string>
+    <string name="cat_electricity">Electricity (EDL)</string>
+    <string name="cat_generator">Generator subscription</string>
+    <string name="cat_internet">Internet</string>
+    <string name="cat_phone">Phone recharge</string>
+    <string name="cat_water">Water</string>
+    <string name="cat_fuel">Fuel</string>
+    <string name="cat_groceries">Groceries</string>
+    <string name="cat_restaurants">Restaurants</string>
+    <string name="cat_transport">Transport</string>
+    <string name="cat_health">Pharmacy / Health</string>
+    <string name="cat_family">Family</string>
+    <string name="cat_debts">Debts / Loans</string>
+    <string name="cat_shopping">Shopping</string>
+    <string name="cat_other">Other</string>
+
+    <string name="income_salary">Salary</string>
+    <string name="income_carry">Carried over</string>
+    <string name="income_extra">Extra income</string>
+
+    <string name="add_expense">Add expense</string>
+    <string name="edit_expense">Edit expense</string>
+    <string name="add_income">Add income</string>
+    <string name="edit_income">Edit income</string>
+    <string name="income_note_hint">e.g. bonus, side job</string>
+    <string name="amount">Amount</string>
+    <string name="note_optional">Note (optional)</string>
+    <string name="today">Today</string>
+    <string name="take_photo">Take receipt photo</string>
+    <string name="pick_photo">Pick from gallery</string>
+    <string name="receipt">Receipt photo</string>
+    <string name="remove_photo">Remove photo</string>
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+    <string name="ok">OK</string>
+    <string name="delete">Delete</string>
+    <string name="undo">Undo</string>
+    <string name="disable">Turn off</string>
+    <string name="all">All</string>
+    <string name="total">Total</string>
+    <string name="name">Name</string>
+    <string name="icon">Icon</string>
+    <string name="color">Color</string>
+    <string name="category">Category</string>
+    <string name="days">days</string>
+    <string name="off">Off</string>
+
+    <string name="delete_expense_q">Delete this expense?</string>
+    <string name="delete_expense_text">You can undo right after deleting.</string>
+    <string name="expense_deleted">Expense deleted</string>
+    <string name="income_deleted">Income deleted</string>
+    <string name="bill_deleted">Bill deleted</string>
+
+    <string name="remaining_balance">Remaining balance</string>
+    <string name="spent_so_far">Spent so far</string>
+    <string name="income_total">Income</string>
+    <string name="days_left">Days left</string>
+    <string name="daily_allowance">Safe to spend / day</string>
+    <string name="unpaid_bills_count">Unpaid bills: %1$d</string>
+    <string name="after_bills">After paying bills</string>
+    <string name="today_spending">Today\'s spending</string>
+    <string name="over_allowance_warning">You are %1$s over today\'s allowance. Try to spend less in the coming days.</string>
+    <string name="recent_transactions">Recent transactions</string>
+    <string name="no_transactions">No transactions yet. Tap + to add your first expense.</string>
+    <string name="cycle_ended_banner">This cycle has ended. Did you get paid? Tap here to start a new cycle.</string>
+
+    <string name="got_paid">I got paid</string>
+    <string name="got_paid_text">A new cycle starts on the chosen date and runs until the day before your next payday.</string>
+    <string name="salary_amount">Salary amount</string>
+    <string name="cycle_start_date">Cycle start date</string>
+    <string name="carry_over">Carry over leftover balance</string>
+    <string name="start_cycle">Start cycle</string>
+
+    <string name="fixed_bills">Fixed monthly bills</string>
+    <string name="add_bill">Add bill</string>
+    <string name="edit_bill">Edit bill</string>
+    <string name="bill_name">Bill name</string>
+    <string name="due_day">Due day (1–31)</string>
+    <string name="bill_active">Active</string>
+    <string name="bill_inactive">Inactive</string>
+    <string name="due_on">Due %1$s</string>
+    <string name="paid">Paid</string>
+    <string name="mark_paid">Pay</string>
+    <string name="unpaid_total">Unpaid total</string>
+    <string name="no_bills">No fixed bills yet. Add rent, generator, internet…</string>
+    <string name="unpay_q">Undo payment?</string>
+    <string name="unpay_text">The expense created for this bill will be deleted and the bill becomes unpaid again.</string>
+    <string name="unpay">Undo payment</string>
+
+    <string name="cycle">Cycle</string>
+    <string name="all_cycles">All cycles</string>
+    <string name="spent">Spent</string>
+    <string name="remaining">Remaining</string>
+    <string name="by_category">By category</string>
+    <string name="per_day">Spending per day</string>
+    <string name="avg_per_day">Daily average</string>
+    <string name="top5">Top 5 categories</string>
+    <string name="compare_cycles">Compare cycles</string>
+    <string name="vs_previous">Compared with previous cycle</string>
+    <string name="this_cycle">This</string>
+    <string name="previous_cycle">Previous</string>
+    <string name="no_previous_cycle">No previous cycle to compare with yet.</string>
+    <string name="no_expenses_cycle">No expenses in this cycle.</string>
+
+    <string name="search_notes">Search notes…</string>
+    <string name="no_results">No results.</string>
+    <string name="export_csv">Export CSV</string>
+    <string name="share_csv">Share CSV file</string>
+
+    <string name="general">General</string>
+    <string name="language">Language</string>
+    <string name="main_currency">Main currency</string>
+    <string name="exchange_rate">Exchange rate</string>
+    <string name="rate_hint">LBP per 1 USD</string>
+    <string name="categories">Categories</string>
+    <string name="categories_sub">Edit names, icons and colors</string>
+    <string name="add_category">Add category</string>
+    <string name="edit_category">Edit category</string>
+    <string name="delete_category_q">Delete category?</string>
+    <string name="delete_category_text">Its expenses and bills will move to \"Other\".</string>
+    <string name="salary_cycle">Salary &amp; cycle</string>
+    <string name="salary">Salary</string>
+    <string name="salary_note">Used when each new cycle starts.</string>
+    <string name="monthly_salary">Monthly salary</string>
+    <string name="payday">Payday</string>
+    <string name="payday_value">Day %1$d of every month</string>
+    <string name="payday_hint">Payday (day of month, 1–31)</string>
+    <string name="notifications">Notifications</string>
+    <string name="bill_reminders">Bill reminders</string>
+    <string name="notify_due_day">Remind on due day</string>
+    <string name="notify_before">Remind in advance</string>
+    <string name="days_before_value">%1$d day(s) before</string>
+    <string name="notify_time">Reminder time</string>
+    <string name="security">Security</string>
+    <string name="app_lock">App lock</string>
+    <string name="change_pin">Change PIN</string>
+    <string name="use_fingerprint">Unlock with fingerprint</string>
+    <string name="set_pin">Set PIN</string>
+    <string name="pin_hint">4 to 8 digits</string>
+    <string name="pin">PIN</string>
+    <string name="confirm_pin">Confirm PIN</string>
+    <string name="disable_lock_q">Turn off app lock?</string>
+    <string name="disable_lock_text">The app will open without a PIN.</string>
+    <string name="data">Data</string>
+    <string name="export_cycle_csv">Export current cycle (CSV)</string>
+    <string name="export_all_csv">Export all data (CSV)</string>
+    <string name="backup">Full backup</string>
+    <string name="backup_sub">One file, including receipt photos</string>
+    <string name="backup_ok">Backup saved</string>
+    <string name="backup_fail">Backup failed</string>
+    <string name="restore">Restore</string>
+    <string name="restore_sub">Replace all data with a backup</string>
+    <string name="restore_q">Restore backup?</string>
+    <string name="restore_text">All current data will be replaced with the file\'s contents.</string>
+    <string name="restore_ok">Restore completed</string>
+    <string name="restore_fail">The file is invalid or damaged</string>
+    <string name="restore_from_backup">Restore from backup</string>
+    <string name="version">Version %1$s</string>
+
+    <string name="welcome">Welcome to Masrofi</string>
+    <string name="welcome_text">Track your spending from payday to the end of the month, and always know what\'s left and how much you can safely spend each day.</string>
+    <string name="start">Start</string>
+
+    <string name="unlock_title">Unlock Masrofi</string>
+    <string name="use_pin">Use PIN</string>
+    <string name="enter_pin">Enter your PIN</string>
+    <string name="wrong_pin">Wrong PIN</string>
+
+    <string name="notif_channel">Bill reminders</string>
+    <string name="notif_title">Bill reminder</string>
+    <string name="notif_due_today">%1$s (%2$s) is due today</string>
+    <string name="notif_due_in">%1$s (%2$s) is due in %3$d day(s)</string>
+
+    <string name="csv_date">Date</string>
+    <string name="csv_type">Type</string>
+    <string name="csv_category">Category</string>
+    <string name="csv_amount">Amount</string>
+    <string name="csv_currency">Currency</string>
+    <string name="csv_amount_usd">Amount (USD)</string>
+    <string name="csv_amount_lbp">Amount (LBP)</string>
+    <string name="csv_note">Note</string>
+    <string name="csv_cycle">Cycle start</string>
+    <string name="csv_expense">Expense</string>
+</resources>

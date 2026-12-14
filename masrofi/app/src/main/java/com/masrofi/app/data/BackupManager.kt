@@ -1,0 +1,143 @@
+package com.masrofi.app.data
+
+import android.content.Context
+import android.net.Uri
+import com.masrofi.app.util.Files
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+/** Full backup to one .zip file: data.json + every receipt photo. */
+object BackupManager {
+    private const val DATA = "masrofi.json"
+    private const val RECEIPTS = "receipts/"
+
+    suspend fun backup(ctx: Context, repo: Repository, out: Uri) {
+        val d = repo.dump()
+        val s = repo.settings.current
+        val json = JSONObject().apply {
+            put("app", "masrofi")
+            put("version", 1)
+            put("settings", JSONObject().apply {
+                put("language", s.language); put("mainCurrency", s.mainCurrency); put("rate", s.rate)
+                put("salaryAmount", s.salaryAmount); put("salaryCurrency", s.salaryCurrency); put("payday", s.payday)
+                put("notificationsEnabled", s.notificationsEnabled); put("notifyOnDueDay", s.notifyOnDueDay)
+                put("notifyDaysBefore", s.notifyDaysBefore); put("notifyHour", s.notifyHour)
+                put("lastCategoryId", s.lastCategoryId); put("lastCurrency", s.lastCurrency)
+            })
+            put("categories", JSONArray(d.categories.map {
+                JSONObject().put("id", it.id).put("key", it.key ?: JSONObject.NULL).put("name", it.name ?: JSONObject.NULL)
+                    .put("emoji", it.emoji).put("color", it.color).put("sortOrder", it.sortOrder)
+            }))
+            put("cycles", JSONArray(d.cycles.map {
+                JSONObject().put("id", it.id).put("startDay", it.startDay).put("plannedEndDay", it.plannedEndDay)
+            }))
+            put("incomes", JSONArray(d.incomes.map {
+                JSONObject().put("id", it.id).put("amount", it.amount).put("currency", it.currency).put("type", it.type)
+                    .put("note", it.note).put("day", it.day).put("createdAt", it.createdAt)
+            }))
+            put("expenses", JSONArray(d.expenses.map {
+                JSONObject().put("id", it.id).put("amount", it.amount).put("currency", it.currency).put("categoryId", it.categoryId)
+                    .put("note", it.note).put("day", it.day).put("receiptPath", it.receiptPath ?: JSONObject.NULL)
+                    .put("billId", it.billId ?: JSONObject.NULL).put("createdAt", it.createdAt)
+            }))
+            put("bills", JSONArray(d.bills.map {
+                JSONObject().put("id", it.id).put("name", it.name).put("amount", it.amount).put("currency", it.currency)
+                    .put("categoryId", it.categoryId).put("dueDay", it.dueDay).put("active", it.active)
+            }))
+            put("payments", JSONArray(d.payments.map {
+                JSONObject().put("id", it.id).put("billId", it.billId).put("cycleId", it.cycleId).put("expenseId", it.expenseId)
+            }))
+        }
+        ctx.contentResolver.openOutputStream(out, "w")?.use { os ->
+            ZipOutputStream(os.buffered()).use { zip ->
+                zip.putNextEntry(ZipEntry(DATA))
+                zip.write(json.toString().toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+                val used = d.expenses.mapNotNull { it.receiptPath }.toSet()
+                Files.receiptsDir(ctx).listFiles()?.filter { it.name in used }?.forEach { f ->
+                    zip.putNextEntry(ZipEntry(RECEIPTS + f.name))
+                    f.inputStream().use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
+            }
+        } ?: error("Cannot open output")
+    }
+
+    private fun JSONObject.optStr(k: String): String? = if (isNull(k)) null else optString(k)
+    private fun JSONObject.optLongOrNull(k: String): Long? = if (!has(k) || isNull(k)) null else getLong(k)
+
+    private fun <T> JSONArray.map(f: (JSONObject) -> T): List<T> = (0 until length()).map { f(getJSONObject(it)) }
+
+    /** Restores the backup, replacing all current data. Throws on an invalid file. */
+    suspend fun restore(ctx: Context, repo: Repository, src: Uri) {
+        val tmpDir = File(ctx.cacheDir, "restore").apply { deleteRecursively(); mkdirs() }
+        var jsonText: String? = null
+        ctx.contentResolver.openInputStream(src)?.use { ins ->
+            ZipInputStream(ins.buffered()).use { zip ->
+                while (true) {
+                    val e = zip.nextEntry ?: break
+                    when {
+                        e.name == DATA -> jsonText = zip.readBytes().toString(Charsets.UTF_8)
+                        e.name.startsWith(RECEIPTS) && !e.isDirectory -> {
+                            val name = File(e.name).name
+                            if (name.isNotBlank() && !name.contains("..")) {
+                                File(tmpDir, name).outputStream().use { zip.copyTo(it) }
+                            }
+                        }
+                    }
+                }
+            }
+        } ?: error("Cannot open input")
+        val root = JSONObject(jsonText ?: error("Not a Masrofi backup"))
+        require(root.optString("app") == "masrofi") { "Not a Masrofi backup" }
+
+        val data = BackupData(
+            categories = root.getJSONArray("categories").map {
+                Category(it.getLong("id"), it.optStr("key"), it.optStr("name"), it.getString("emoji"), it.getLong("color"), it.getInt("sortOrder"))
+            },
+            cycles = root.getJSONArray("cycles").map { Cycle(it.getLong("id"), it.getLong("startDay"), it.getLong("plannedEndDay")) },
+            incomes = root.getJSONArray("incomes").map {
+                Income(it.getLong("id"), it.getDouble("amount"), it.getString("currency"), it.getString("type"), it.optString("note"), it.getLong("day"), it.getLong("createdAt"))
+            },
+            expenses = root.getJSONArray("expenses").map {
+                Expense(it.getLong("id"), it.getDouble("amount"), it.getString("currency"), it.getLong("categoryId"), it.optString("note"),
+                    it.getLong("day"), it.optStr("receiptPath"), it.optLongOrNull("billId"), it.getLong("createdAt"))
+            },
+            bills = root.getJSONArray("bills").map {
+                Bill(it.getLong("id"), it.getString("name"), it.getDouble("amount"), it.getString("currency"), it.getLong("categoryId"), it.getInt("dueDay"), it.getBoolean("active"))
+            },
+            payments = root.getJSONArray("payments").map {
+                BillPayment(it.getLong("id"), it.getLong("billId"), it.getLong("cycleId"), it.getLong("expenseId"))
+            },
+        )
+        repo.replaceAll(data)
+
+        val receipts = Files.receiptsDir(ctx)
+        receipts.listFiles()?.forEach { it.delete() }
+        tmpDir.listFiles()?.forEach { it.copyTo(File(receipts, it.name), overwrite = true) }
+        tmpDir.deleteRecursively()
+
+        val js = root.getJSONObject("settings")
+        repo.settings.update {
+            it.copy(
+                onboarded = true,
+                language = js.optString("language", it.language),
+                mainCurrency = js.optString("mainCurrency", it.mainCurrency),
+                rate = js.optDouble("rate", it.rate),
+                salaryAmount = js.optDouble("salaryAmount", it.salaryAmount),
+                salaryCurrency = js.optString("salaryCurrency", it.salaryCurrency),
+                payday = js.optInt("payday", it.payday),
+                notificationsEnabled = js.optBoolean("notificationsEnabled", it.notificationsEnabled),
+                notifyOnDueDay = js.optBoolean("notifyOnDueDay", it.notifyOnDueDay),
+                notifyDaysBefore = js.optInt("notifyDaysBefore", it.notifyDaysBefore),
+                notifyHour = js.optInt("notifyHour", it.notifyHour),
+                lastCategoryId = js.optLong("lastCategoryId", it.lastCategoryId),
+                lastCurrency = js.optString("lastCurrency", it.lastCurrency),
+            )
+        }
+    }
+}

@@ -1,0 +1,101 @@
+package com.masrofi.app
+
+import com.masrofi.app.data.AppSettings
+import com.masrofi.app.data.Bill
+import com.masrofi.app.data.BillPayment
+import com.masrofi.app.data.Category
+import com.masrofi.app.data.Currency
+import com.masrofi.app.data.Cycle
+import com.masrofi.app.data.Expense
+import com.masrofi.app.data.Income
+import com.masrofi.app.data.IncomeType
+import com.masrofi.app.domain.CycleMath
+import com.masrofi.app.domain.Snapshot
+import com.masrofi.app.util.Fmt
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+
+class DomainTest {
+    private fun d(s: String) = LocalDate.parse(s)
+
+    @Test fun payday1_cycleIsWholeMonth() {
+        assertEquals(d("2026-12-01"), CycleMath.lastPaydayOnOrBefore(d("2026-12-14"), 1))
+        assertEquals(d("2026-12-31"), CycleMath.plannedEnd(d("2026-12-01"), 1))
+        assertEquals(d("2026-12-31"), CycleMath.plannedEnd(d("2026-12-03"), 1))
+    }
+
+    @Test fun payday25_crossesMonths() {
+        assertEquals(d("2026-11-25"), CycleMath.lastPaydayOnOrBefore(d("2026-12-14"), 25))
+        assertEquals(d("2026-12-24"), CycleMath.plannedEnd(d("2026-11-25"), 25))
+        // salary arrived 2 days early: still covers until the day before the following payday
+        assertEquals(d("2027-01-24"), CycleMath.plannedEnd(d("2026-12-23"), 25))
+    }
+
+    @Test fun payday31_clampsToShortMonths() {
+        assertEquals(d("2027-02-28"), CycleMath.nextPaydayAfter(d("2027-01-31"), 31))
+        assertEquals(d("2027-02-27"), CycleMath.plannedEnd(d("2027-01-31"), 31))
+    }
+
+    @Test fun formatting() {
+        assertEquals("1,234,500", Fmt.number(1_234_500.0, Currency.LBP))
+        assertEquals("1,234.50", Fmt.number(1234.5, Currency.USD))
+        assertEquals("1,234", Fmt.number(1234.0, Currency.USD))
+        assertEquals("$1,234.50", Fmt.money(1234.5, Currency.USD, "LBP"))
+        assertEquals("-$5", Fmt.money(-5.0, Currency.USD, "LBP"))
+        assertEquals("89,500 ل.ل", Fmt.money(89_500.0, Currency.LBP, "ل.ل"))
+        assertEquals("12,500.5", Fmt.typing("12500.5"))
+        assertEquals(1500.0, Fmt.parse("١٬٥٠٠")!!, 0.0)
+        assertEquals(89500.0, Fmt.parse("89,500")!!, 0.0)
+    }
+
+    @Test fun summary_allowanceAndBills() {
+        val today = CycleMath.today()
+        val start = today - 4
+        val settings = AppSettings(onboarded = true, rate = 100_000.0, mainCurrency = Currency.USD)
+        val cycle = Cycle(1, start, today + 5) // 6 days left including today
+        val snap = Snapshot(
+            settings = settings,
+            categories = listOf(Category(1, "groceries", null, "🛒", 0, 0), Category(2, "other", null, "📦", 0, 1)),
+            cycles = listOf(cycle),
+            expenses = listOf(
+                Expense(1, 100.0, Currency.USD, 1, day = start),
+                Expense(2, 2_000_000.0, Currency.LBP, 1, day = today), // $20 today
+                Expense(3, 50.0, Currency.USD, 2, day = today, billId = 7), // bill paid today
+            ),
+            incomes = listOf(Income(1, 1000.0, Currency.USD, IncomeType.SALARY, day = start)),
+            bills = listOf(
+                Bill(7, "Rent", 50.0, Currency.USD, 2, 1),
+                Bill(8, "Generator", 3_000_000.0, Currency.LBP, 2, 10),
+            ),
+            payments = listOf(BillPayment(1, 7, 1, 3)),
+        )
+        val s = snap.summary(snap.current!!, today)
+        assertEquals(1000.0, s.income, 1e-9)
+        assertEquals(170.0, s.spent, 1e-9)
+        assertEquals(830.0, s.remaining, 1e-9)
+        assertEquals(1, s.unpaidBills.size)
+        assertEquals(30.0, s.unpaidTotal, 1e-9)
+        assertEquals(800.0, s.afterBills, 1e-9)
+        assertEquals(6, s.daysLeft)
+        // start-of-day balance after bills = 800 + 20 discretionary today → 820 / 6
+        assertEquals(820.0 / 6, s.dailyAllowance, 1e-9)
+        assertEquals(20.0, s.todayDiscretionary, 1e-9)
+        assertFalse(s.overAllowanceToday)
+        assertEquals(0.17, s.usedFraction, 1e-9)
+    }
+
+    @Test fun cycleRanges_pastCyclesEndBeforeNextStart() {
+        val c1 = Cycle(1, 100, 129)
+        val c2 = Cycle(2, 127, 157) // started early
+        val snap = Snapshot(AppSettings(), emptyList(), listOf(c2, c1), emptyList(), emptyList(), emptyList(), emptyList())
+        val r = snap.ranges
+        assertEquals(126, r[0].endDay)
+        assertTrue(r[1].isCurrent)
+        assertTrue(r[1].contains(10_000))
+        assertTrue(r[0].contains(126))
+        assertFalse(r[0].contains(127))
+    }
+}
