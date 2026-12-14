@@ -31,7 +31,7 @@
 
   // ---------- version check ----------
   // The PC was updated while this page stayed open? Reload once to get the new app.
-  const APP_VERSION = "7.1";   // keep equal to VERSION in backend/app/__init__.py
+  const APP_VERSION = "7.2";   // keep equal to VERSION in backend/app/__init__.py
   function checkServerVersion(v) {
     if (!v || v === APP_VERSION || state.busy) return;
     let last = null;
@@ -846,15 +846,25 @@
     } catch (e) { msg.className = "error"; msg.textContent = e.message; }
   });
 
+  // The PC stores times in UTC ("YYYY-MM-DD HH:MM:SS"); show them in the phone's own time.
+  function localTime(s) {
+    if (!s) return "";
+    const d = new Date(String(s).replace(" ", "T") + "Z");
+    if (isNaN(d)) return String(s).slice(5, 16);
+    const p = n => String(n).padStart(2, "0");
+    return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+
   function alertItem(a, triggered) {
     const li = document.createElement("li");
     const sub = triggered
-      ? `${t("fired_at")} ${esc((a.triggered_at || "").slice(5, 16))} @ ${esc(String(a.trigger_value ?? ""))}`
+      ? `${t("fired_at")} ${esc(localTime(a.triggered_at))} @ ${esc(String(a.trigger_value ?? ""))}`
       : (a.last_error ? `<span class="error">${t("error_label")}: ${esc(a.last_error)}</span>`
                       : (a.last_detail ? `${t("now_value")}: ${esc(a.last_detail)}` : ""));
     li.innerHTML = `<div class="ai">
-        <div class="ad" dir="auto">${esc(state.lang === "ar" ? a.description_ar : a.description)}${a.created_by === "agent" ? ` <span class="badge ok">${t("by_ai")}</span>` : ""}</div>
+        <div class="ad" dir="auto"><span class="anum">#${esc(String(a.id))}</span> ${esc(state.lang === "ar" ? a.description_ar : a.description)}${a.created_by === "agent" ? ` <span class="badge ok">${t("by_ai")}</span>` : ""}</div>
         ${a.note ? `<div class="an" dir="auto">📝 ${esc(a.note)}</div>` : ""}
+        <div class="as">🕒 ${t("set_at")} ${esc(localTime(a.created_at))}</div>
         <div class="as">${sub}</div></div>
       <div class="acts">
         ${triggered ? `<button type="button" class="btn small-btn rearm">${t("rearm")}</button>` : ""}

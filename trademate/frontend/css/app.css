@@ -191,6 +191,7 @@ input[type="datetime-local"] { font-size: 14px; padding-inline: 8px; }
 .alert-list li.muted { background: none; padding: 0; }
 .alert-list .ai { flex: 1; min-width: 0; }
 .alert-list .ad { font-weight: 600; }
+.alert-list .anum { color: var(--muted); font-weight: 700; margin-inline-end: 2px; }
 .alert-list .an, .alert-list .as { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .alert-list .acts { display: flex; align-items: center; gap: 2px; flex: none; }
 .small-btn { min-height: 36px; padding: 6px 10px; font-size: 13px; }
