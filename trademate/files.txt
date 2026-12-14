@@ -48,6 +48,7 @@ backend/tests/test_journal.py
 backend/tests/test_market.py
 backend/tests/test_notify.py
 backend/tests/test_risk.py
+backend/tests/test_version.py
 backend/tests/test_webpush.py
 check-trademate.bat
 files.txt

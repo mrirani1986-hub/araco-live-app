@@ -214,6 +214,9 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
             "script-src 'self'; connect-src 'self'; frame-ancestors 'none'")
         if request.url.path.startswith("/api/"):
             h["Cache-Control"] = "no-store"
+        elif "Cache-Control" not in h:
+            # App files: the phone must check with the PC every time, or an update can stay invisible.
+            h["Cache-Control"] = "no-cache"
         return response
 
     # --- auth helpers ----------------------------------------------------------------

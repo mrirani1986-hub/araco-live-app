@@ -1,6 +1,6 @@
 // Service worker: makes TradeMate installable and opens the app shell instantly.
 // API calls (/api/...) always go to the network - prices are never served from cache.
-const CACHE = "trademate-v11";
+const CACHE = "trademate-v12";
 const SHELL = ["./", "index.html", "css/app.css", "js/app.js", "js/i18n.js", "js/md.js",
                "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
 
@@ -22,7 +22,7 @@ self.addEventListener("fetch", (e) => {
     fetch(e.request).then((res) => {
       if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
       return res;
-    }).catch(() => caches.match(e.request).then((r) => r || caches.match("index.html")))
+    }).catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || caches.match("index.html")))
   );
 });
 

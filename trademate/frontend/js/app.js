@@ -31,7 +31,7 @@
 
   // ---------- version check ----------
   // The PC was updated while this page stayed open? Reload once to get the new app.
-  const APP_VERSION = "7.2";   // keep equal to VERSION in backend/app/__init__.py
+  const APP_VERSION = "7.3";   // keep equal to VERSION in backend/app/__init__.py
   function checkServerVersion(v) {
     if (!v || v === APP_VERSION || state.busy) return;
     let last = null;
