@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Autorenew
+import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Warning
@@ -239,6 +240,37 @@ fun HomeScreen(vm: MainViewModel, nav: NavController) {
                             )
                         }
                         Text("+" + money(sum.expectedIncome, settings.mainCurrency), fontWeight = FontWeight.Bold, color = positiveColor())
+                    }
+                }
+            }
+            // Debts
+            val openDebts = s.debtStatuses().filter { !it.settled }
+            if (openDebts.isNotEmpty()) item {
+                val owe = openDebts.filter { it.debt.iOwe }.sumOf { settings.toMain(it.remaining, it.debt.currency) }
+                val owed = openDebts.filter { !it.debt.iOwe }.sumOf { settings.toMain(it.remaining, it.debt.currency) }
+                val overdue = openDebts.count { it.overdue }
+                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clickable { nav.navigate(Routes.DEBTS) }) {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.CreditCard, null, tint = if (overdue > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.debts), fontWeight = FontWeight.SemiBold)
+                            Text(
+                                listOfNotNull(
+                                    if (owe > 0) stringResource(R.string.total_i_owe, money(owe, settings.mainCurrency)) else null,
+                                    if (owed > 0) stringResource(R.string.total_owed_to_me, money(owed, settings.mainCurrency)) else null,
+                                ).joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            if (sum.debtDue > 0) Text(
+                                stringResource(R.string.debt_due_this_cycle, money(sum.debtDue, settings.mainCurrency)),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (overdue > 0) Text(
+                                stringResource(R.string.debts_overdue_count, overdue.toString()),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     }
                 }
             }

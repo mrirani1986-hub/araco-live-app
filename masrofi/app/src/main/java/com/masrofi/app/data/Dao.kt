@@ -6,6 +6,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -17,7 +18,7 @@ interface MasrofiDao {
     @Query("SELECT * FROM categories ORDER BY sortOrder, id")
     suspend fun categoriesNow(): List<Category>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertCategory(c: Category): Long
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -58,7 +59,7 @@ interface MasrofiDao {
     @Query("SELECT * FROM expenses WHERE id = :id")
     suspend fun expense(id: Long): Expense?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert // a real UPDATE: REPLACE would delete the row and cascade to its children
     suspend fun upsertExpense(e: Expense): Long
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -74,7 +75,7 @@ interface MasrofiDao {
     @Query("SELECT * FROM incomes ORDER BY day DESC, createdAt DESC")
     suspend fun incomesNow(): List<Income>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert // a real UPDATE: REPLACE would delete the row and cascade to its children
     suspend fun upsertIncome(i: Income): Long
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -90,7 +91,7 @@ interface MasrofiDao {
     @Query("SELECT * FROM bills ORDER BY dueDay, id")
     suspend fun billsNow(): List<Bill>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert // a real UPDATE: REPLACE would delete the row and cascade to its children
     suspend fun upsertBill(b: Bill): Long
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -122,7 +123,7 @@ interface MasrofiDao {
     @Query("SELECT * FROM recurring_incomes ORDER BY dayOfMonth, id")
     suspend fun recurringIncomesNow(): List<RecurringIncome>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertRecurringIncome(r: RecurringIncome): Long
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -141,7 +142,7 @@ interface MasrofiDao {
     @Query("SELECT * FROM savings_goals ORDER BY createdAt, id")
     suspend fun goalsNow(): List<SavingsGoal>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert // a real UPDATE: REPLACE would delete the row and cascade to its children
     suspend fun upsertGoal(g: SavingsGoal): Long
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -159,7 +160,7 @@ interface MasrofiDao {
     @Query("SELECT * FROM savings_deposits WHERE goalId = :goalId")
     suspend fun depositsOf(goalId: Long): List<SavingsDeposit>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertDeposit(d: SavingsDeposit): Long
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -168,7 +169,49 @@ interface MasrofiDao {
     @Delete
     suspend fun deleteDeposit(d: SavingsDeposit)
 
+    // Debts
+    @Query("SELECT * FROM debts ORDER BY createdAt, id")
+    fun debts(): Flow<List<Debt>>
+
+    @Query("SELECT * FROM debts ORDER BY createdAt, id")
+    suspend fun debtsNow(): List<Debt>
+
+    @Upsert // a real UPDATE: REPLACE would delete the row and cascade to its children
+    suspend fun upsertDebt(d: Debt): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDebts(d: List<Debt>)
+
+    @Delete
+    suspend fun deleteDebt(d: Debt)
+
+    @Query("SELECT * FROM debt_payments ORDER BY day DESC, createdAt DESC")
+    fun debtPayments(): Flow<List<DebtPayment>>
+
+    @Query("SELECT * FROM debt_payments ORDER BY day DESC, createdAt DESC")
+    suspend fun debtPaymentsNow(): List<DebtPayment>
+
+    @Query("SELECT * FROM debt_payments WHERE debtId = :debtId")
+    suspend fun debtPaymentsOf(debtId: Long): List<DebtPayment>
+
+    @Upsert
+    suspend fun upsertDebtPayment(p: DebtPayment): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDebtPayments(p: List<DebtPayment>)
+
+    @Delete
+    suspend fun deleteDebtPayment(p: DebtPayment)
+
+    @Query("DELETE FROM incomes WHERE id = :id")
+    suspend fun deleteIncomeById(id: Long)
+
+    @Query("DELETE FROM expenses WHERE id = :id")
+    suspend fun deleteExpenseById(id: Long)
+
     // Wipe (restore)
+    @Query("DELETE FROM debt_payments") suspend fun clearDebtPayments()
+    @Query("DELETE FROM debts") suspend fun clearDebts()
     @Query("DELETE FROM savings_deposits") suspend fun clearDeposits()
     @Query("DELETE FROM savings_goals") suspend fun clearGoals()
     @Query("DELETE FROM recurring_incomes") suspend fun clearRecurringIncomes()

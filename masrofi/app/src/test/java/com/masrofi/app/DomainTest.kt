@@ -9,6 +9,9 @@ import com.masrofi.app.data.Cycle
 import com.masrofi.app.data.Expense
 import com.masrofi.app.data.Income
 import com.masrofi.app.data.IncomeType
+import com.masrofi.app.data.Debt
+import com.masrofi.app.data.DebtDirection
+import com.masrofi.app.data.DebtPayment
 import com.masrofi.app.data.RecurringIncome
 import com.masrofi.app.data.SavingsDeposit
 import com.masrofi.app.data.SavingsGoal
@@ -210,5 +213,59 @@ class DomainTest {
         assertEquals(listOf(tips), got.pendingRecurring())
         assertEquals(100.0, got.summary(got.current!!, today).expectedIncome, 0.001)
         assertEquals(300.0, got.summary(got.current!!, today).income, 0.001)
+    }
+
+    @Test fun debts_installmentsReservedAndLinkedPayments() {
+        val today = CycleMath.today()
+        val settings = AppSettings(onboarded = true, rate = 100_000.0, mainCurrency = Currency.USD)
+        val start = today - 10
+        val cycle = Cycle(1, start, today + 19)
+        val instDay = LocalDate.ofEpochDay(today + 5).dayOfMonth
+        val loan = Debt(1, "Bank", DebtDirection.I_OWE, 1200.0, Currency.USD, startDay = start - 100, installment = 200.0, installmentDay = instDay)
+        val friend = Debt(2, "Sami", DebtDirection.OWED_TO_ME, 10_000_000.0, Currency.LBP, startDay = start - 20, dueDate = today - 2)
+        val oneOff = Debt(3, "Uncle", DebtDirection.I_OWE, 300.0, Currency.USD, startDay = start - 50, dueDate = today + 3)
+        val later = Debt(4, "Shop", DebtDirection.I_OWE, 500.0, Currency.USD, startDay = start - 50, dueDate = today + 90)
+        val base = Snapshot(
+            settings = settings, categories = emptyList(), cycles = listOf(Cycle(9, start - 60, start - 1), cycle),
+            expenses = listOf(Expense(50, 250.0, Currency.USD, 1, day = start - 30)), // older payment, edited to $250
+            incomes = listOf(Income(1, 1000.0, Currency.USD, IncomeType.SALARY, day = start)),
+            bills = emptyList(), payments = emptyList(), debts = listOf(loan, friend, oneOff, later),
+            debtPayments = listOf(
+                DebtPayment(1, 1, 200.0, Currency.USD, start - 30, expenseId = 50), // linked: the expense says 250
+                DebtPayment(2, 2, 4_000_000.0, Currency.LBP, start - 5),           // not in balance
+            ),
+        )
+        val st = base.debtStatuses(today).associateBy { it.debt.id }
+        assertEquals(250.0, st[1]!!.paid, 0.001)
+        assertEquals(950.0, st[1]!!.remaining, 0.001)
+        assertEquals(today + 5, st[1]!!.nextDue)
+        assertEquals(200.0, st[1]!!.dueThisCycle, 0.001)
+        assertFalse(st[1]!!.overdue)
+        // Owed to me: overdue, nothing reserved
+        assertEquals(6_000_000.0, st[2]!!.remaining, 0.001)
+        assertTrue(st[2]!!.overdue)
+        assertEquals(300.0, st[3]!!.dueThisCycle, 0.001)
+        assertEquals(0.0, st[4]!!.dueThisCycle, 0.001)
+
+        // With a single (first) cycle that also covers older history, an old payment still isn't "this month's".
+        val single = base.copy(cycles = listOf(cycle))
+        assertEquals(200.0, single.debtStatus(loan, today).dueThisCycle, 0.001)
+
+        val sum = base.summary(base.current!!, today)
+        assertEquals(500.0, sum.debtDue, 0.001) // 200 installment + 300 one-off
+        assertEquals(1000.0 - 500.0, sum.afterBills, 0.001)
+        assertEquals(1000.0, sum.remaining, 0.001) // reserved, not spent
+
+        // Paying $150 of this month's installment leaves $50 reserved; paying the rest moves to next month.
+        val partial = base.copy(debtPayments = base.debtPayments + DebtPayment(3, 1, 150.0, Currency.USD, today))
+        assertEquals(50.0, partial.debtStatus(loan, today).dueThisCycle, 0.001)
+        val paid = base.copy(debtPayments = base.debtPayments + DebtPayment(3, 1, 200.0, Currency.USD, today))
+        val ps = paid.debtStatus(loan, today)
+        assertEquals(0.0, ps.dueThisCycle, 0.001)
+        assertTrue(ps.nextDue!! > cycle.plannedEndDay)
+        // Fully paid back
+        val done = base.copy(debtPayments = base.debtPayments + DebtPayment(4, 2, 60.0, Currency.USD, today))
+        assertTrue(done.debtStatus(friend, today).settled)
+        assertFalse(done.debtStatus(friend, today).overdue)
     }
 }

@@ -22,10 +22,12 @@ class Repository(
     }
     private val billTables = combine(dao.bills(), dao.payments()) { b, p -> b to p }
     private val planTables = combine(dao.recurringIncomes(), dao.goals(), dao.deposits()) { r, g, d -> Triple(r, g, d) }
-    private val allTables = combine(tables, billTables, planTables) { t, bp, pl -> Triple(t, bp, pl) }
+    private val debtTables = combine(dao.debts(), dao.debtPayments()) { d, p -> d to p }
+    private val allTables = combine(tables, billTables, planTables, debtTables) { t, bp, pl, dt -> Quad(t, bp, pl, dt) }
+    private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 
     @Suppress("UNCHECKED_CAST")
-    val snapshot: StateFlow<Snapshot?> = combine(allTables, settings.state) { (t, bp, pl), s ->
+    val snapshot: StateFlow<Snapshot?> = combine(allTables, settings.state) { (t, bp, pl, dt), s ->
         Snapshot(
             settings = s,
             categories = t[0] as List<Category>,
@@ -37,6 +39,8 @@ class Repository(
             recurringIncomes = pl.first,
             goals = pl.second,
             deposits = pl.third,
+            debts = dt.first,
+            debtPayments = dt.second,
         )
     }.stateIn(scope, SharingStarted.Eagerly, null)
 
@@ -156,22 +160,101 @@ class Repository(
 
     suspend fun expense(id: Long) = dao.expense(id)
 
+    /** What deleting an entry took with it (its bill / debt payment), for undo. */
+    data class Removed(val bill: BillPayment? = null, val debt: DebtPayment? = null)
+
     /** Deletes the expense and returns what's needed to undo. */
-    suspend fun deleteExpense(e: Expense): BillPayment? {
+    suspend fun deleteExpense(e: Expense): Removed {
         val p = dao.paymentForExpense(e.id)
+        val dp = dao.debtPaymentsNow().firstOrNull { it.expenseId == e.id }
         dao.deleteExpense(e)
-        return p
+        return Removed(p, dp)
     }
 
-    suspend fun restoreExpense(e: Expense, payment: BillPayment?) {
+    suspend fun restoreExpense(e: Expense, removed: Removed) {
         db.withTransaction {
             dao.upsertExpense(e)
-            if (payment != null) dao.insertPayment(payment)
+            removed.bill?.let { dao.insertPayment(it) }
+            removed.debt?.let { if (dao.debtsNow().any { d -> d.id == it.debtId }) dao.upsertDebtPayment(it) }
         }
     }
 
     suspend fun saveIncome(i: Income) = dao.upsertIncome(i)
-    suspend fun deleteIncome(i: Income) = dao.deleteIncome(i)
+
+    suspend fun deleteIncome(i: Income): Removed {
+        val dp = dao.debtPaymentsNow().firstOrNull { it.incomeId == i.id }
+        dao.deleteIncome(i)
+        return Removed(debt = dp)
+    }
+
+    suspend fun restoreIncome(i: Income, removed: Removed) {
+        db.withTransaction {
+            dao.upsertIncome(i)
+            removed.debt?.let { if (dao.debtsNow().any { d -> d.id == it.debtId }) dao.upsertDebtPayment(it) }
+        }
+    }
+
+    // ---- Debts ----
+
+    private suspend fun debtsCategoryId(): Long {
+        val cats = dao.categoriesNow()
+        return (cats.firstOrNull { it.key == "debts" } ?: cats.firstOrNull { it.key == "other" } ?: cats.first()).id
+    }
+
+    /**
+     * Saves a debt. For a new one, [openingNote] != null also records the money moving now:
+     * borrowed money comes in as income, lent money goes out as an expense (category "debts").
+     */
+    suspend fun saveDebt(d: Debt, openingNote: String? = null): Long = db.withTransaction {
+        val isNew = d.id == 0L
+        val id = dao.upsertDebt(d).let { if (isNew) it else d.id }
+        if (isNew && openingNote != null) {
+            if (d.iOwe) dao.upsertIncome(Income(amount = d.amount, currency = d.currency, type = IncomeType.EXTRA, note = openingNote, day = d.startDay))
+            else dao.upsertExpense(Expense(amount = d.amount, currency = d.currency, categoryId = debtsCategoryId(), note = openingNote, day = d.startDay))
+        }
+        id
+    }
+
+    /** Deletes the debt and its payment records; entries already in the balance stay in the history. */
+    suspend fun deleteDebt(d: Debt): List<DebtPayment> {
+        val pays = dao.debtPaymentsOf(d.id)
+        dao.deleteDebt(d)
+        return pays
+    }
+
+    suspend fun restoreDebt(d: Debt, pays: List<DebtPayment>) {
+        db.withTransaction {
+            dao.upsertDebt(d)
+            val exp = dao.expensesNow().map { it.id }.toSet()
+            val inc = dao.incomesNow().map { it.id }.toSet()
+            dao.insertDebtPayments(pays.filter { (it.expenseId == null || it.expenseId in exp) && (it.incomeId == null || it.incomeId in inc) })
+        }
+    }
+
+    /**
+     * Records a repayment. With [record], it also enters the balance: what I pay back is an expense
+     * (category "debts"), what I'm paid back is income.
+     */
+    suspend fun addDebtPayment(d: Debt, amount: Double, currency: String, day: Long, record: Boolean, note: String): Long = db.withTransaction {
+        var expenseId: Long? = null
+        var incomeId: Long? = null
+        if (record) {
+            if (d.iOwe) expenseId = dao.upsertExpense(Expense(amount = amount, currency = currency, categoryId = debtsCategoryId(), note = note, day = day))
+            else incomeId = dao.upsertIncome(Income(amount = amount, currency = currency, type = IncomeType.EXTRA, note = note, day = day))
+        }
+        dao.upsertDebtPayment(DebtPayment(debtId = d.id, amount = amount, currency = currency, day = day, expenseId = expenseId, incomeId = incomeId))
+    }
+
+    /** Removes a repayment together with the balance entry it created. */
+    suspend fun deleteDebtPayment(p: DebtPayment) {
+        db.withTransaction {
+            when {
+                p.expenseId != null -> dao.deleteExpenseById(p.expenseId)
+                p.incomeId != null -> dao.deleteIncomeById(p.incomeId)
+            }
+            dao.deleteDebtPayment(p) // no-op when the cascade already removed it
+        }
+    }
 
     suspend fun saveBill(b: Bill) = dao.upsertBill(b)
     suspend fun deleteBill(b: Bill) = dao.deleteBill(b)
@@ -202,10 +285,12 @@ class Repository(
     suspend fun dump() = BackupData(
         dao.categoriesNow(), dao.cyclesNow(), dao.incomesNow(), dao.expensesNow(), dao.billsNow(), dao.paymentsNow(),
         dao.recurringIncomesNow(), dao.goalsNow(), dao.depositsNow(),
+        dao.debtsNow(), dao.debtPaymentsNow(),
     )
 
     suspend fun replaceAll(d: BackupData) {
         db.withTransaction {
+            dao.clearDebtPayments(); dao.clearDebts()
             dao.clearDeposits(); dao.clearGoals(); dao.clearRecurringIncomes()
             dao.clearPayments(); dao.clearExpenses(); dao.clearIncomes(); dao.clearBills(); dao.clearCycles(); dao.clearCategories()
             dao.insertCategories(d.categories)
@@ -217,6 +302,8 @@ class Repository(
             dao.insertRecurringIncomes(d.recurringIncomes)
             dao.insertGoals(d.goals)
             dao.insertDeposits(d.deposits)
+            dao.insertDebts(d.debts)
+            dao.insertDebtPayments(d.debtPayments)
         }
     }
 }
@@ -231,4 +318,6 @@ data class BackupData(
     val recurringIncomes: List<RecurringIncome> = emptyList(),
     val goals: List<SavingsGoal> = emptyList(),
     val deposits: List<SavingsDeposit> = emptyList(),
+    val debts: List<Debt> = emptyList(),
+    val debtPayments: List<DebtPayment> = emptyList(),
 )

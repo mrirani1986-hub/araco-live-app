@@ -11,8 +11,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     entities = [
         Category::class, Cycle::class, Income::class, Expense::class, Bill::class, BillPayment::class,
         RecurringIncome::class, SavingsGoal::class, SavingsDeposit::class,
+        Debt::class, DebtPayment::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -23,7 +24,7 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun build(context: Context, name: String = NAME): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, name)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
 
         /** v2: bills can have a one-time due date. Existing bills stay monthly. */
@@ -48,6 +49,20 @@ abstract class AppDatabase : RoomDatabase() {
                 MIGRATION_3_4_SQL.forEach { db.execSQL(it) }
             }
         }
+        /** v5: debts and their repayments. */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                MIGRATION_4_5_SQL.forEach { db.execSQL(it) }
+            }
+        }
+        private val MIGRATION_4_5_SQL = listOf(
+            "CREATE TABLE IF NOT EXISTS `debts` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `person` TEXT NOT NULL, `direction` TEXT NOT NULL, `amount` REAL NOT NULL, `currency` TEXT NOT NULL, `startDay` INTEGER NOT NULL, `dueDate` INTEGER, `installment` REAL, `installmentDay` INTEGER, `reminders` INTEGER NOT NULL, `note` TEXT NOT NULL, `createdAt` INTEGER NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS `debt_payments` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `debtId` INTEGER NOT NULL, `amount` REAL NOT NULL, `currency` TEXT NOT NULL, `day` INTEGER NOT NULL, `expenseId` INTEGER, `incomeId` INTEGER, `createdAt` INTEGER NOT NULL, FOREIGN KEY(`debtId`) REFERENCES `debts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`expenseId`) REFERENCES `expenses`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`incomeId`) REFERENCES `incomes`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+            "CREATE INDEX IF NOT EXISTS `index_debt_payments_debtId` ON `debt_payments` (`debtId`)",
+            "CREATE INDEX IF NOT EXISTS `index_debt_payments_expenseId` ON `debt_payments` (`expenseId`)",
+            "CREATE INDEX IF NOT EXISTS `index_debt_payments_incomeId` ON `debt_payments` (`incomeId`)",
+        )
+
         private val MIGRATION_3_4_SQL = listOf(
             "CREATE TABLE IF NOT EXISTS `recurring_incomes` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `amount` REAL NOT NULL, `currency` TEXT NOT NULL, `dayOfMonth` INTEGER NOT NULL, `autoAdd` INTEGER NOT NULL, `active` INTEGER NOT NULL, `lastCycleId` INTEGER)",
             "CREATE TABLE IF NOT EXISTS `savings_goals` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `emoji` TEXT NOT NULL, `target` REAL NOT NULL, `currency` TEXT NOT NULL, `deadline` INTEGER, `createdAt` INTEGER NOT NULL)",

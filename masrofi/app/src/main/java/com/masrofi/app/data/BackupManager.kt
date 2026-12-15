@@ -50,6 +50,17 @@ object BackupManager {
                 JSONObject().put("id", it.id).put("name", it.name).put("emoji", it.emoji).put("target", it.target)
                     .put("currency", it.currency).put("deadline", it.deadline ?: JSONObject.NULL).put("createdAt", it.createdAt)
             }))
+            put("debts", JSONArray(d.debts.map {
+                JSONObject().put("id", it.id).put("person", it.person).put("direction", it.direction).put("amount", it.amount)
+                    .put("currency", it.currency).put("startDay", it.startDay).put("dueDate", it.dueDate ?: JSONObject.NULL)
+                    .put("installment", it.installment ?: JSONObject.NULL).put("installmentDay", it.installmentDay ?: JSONObject.NULL)
+                    .put("reminders", it.reminders).put("note", it.note).put("createdAt", it.createdAt)
+            }))
+            put("debtPayments", JSONArray(d.debtPayments.map {
+                JSONObject().put("id", it.id).put("debtId", it.debtId).put("amount", it.amount).put("currency", it.currency)
+                    .put("day", it.day).put("expenseId", it.expenseId ?: JSONObject.NULL).put("incomeId", it.incomeId ?: JSONObject.NULL)
+                    .put("createdAt", it.createdAt)
+            }))
             put("deposits", JSONArray(d.deposits.map {
                 JSONObject().put("id", it.id).put("goalId", it.goalId).put("amount", it.amount).put("currency", it.currency)
                     .put("day", it.day).put("createdAt", it.createdAt)
@@ -138,6 +149,17 @@ object BackupManager {
             goals = root.list("goals") {
                 SavingsGoal(it.getLong("id"), it.getString("name"), it.optString("emoji", "🎯"), it.getDouble("target"), it.getString("currency"),
                     it.optLongOrNull("deadline"), it.getLong("createdAt"))
+            },
+            debts = root.list("debts") {
+                Debt(it.getLong("id"), it.getString("person"), it.getString("direction"), it.getDouble("amount"), it.getString("currency"),
+                    it.getLong("startDay"), it.optLongOrNull("dueDate"),
+                    if (it.has("installment") && !it.isNull("installment")) it.getDouble("installment") else null,
+                    if (it.has("installmentDay") && !it.isNull("installmentDay")) it.getInt("installmentDay") else null,
+                    it.optBoolean("reminders", true), it.optString("note"), it.getLong("createdAt"))
+            },
+            debtPayments = root.list("debtPayments") {
+                DebtPayment(it.getLong("id"), it.getLong("debtId"), it.getDouble("amount"), it.getString("currency"), it.getLong("day"),
+                    it.optLongOrNull("expenseId"), it.optLongOrNull("incomeId"), it.getLong("createdAt"))
             },
             deposits = root.list("deposits") {
                 SavingsDeposit(it.getLong("id"), it.getLong("goalId"), it.getDouble("amount"), it.getString("currency"), it.getLong("day"), it.getLong("createdAt"))

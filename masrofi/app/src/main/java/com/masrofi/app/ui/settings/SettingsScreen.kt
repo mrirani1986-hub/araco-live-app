@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.Autorenew
+import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -117,6 +118,7 @@ fun SettingsScreen(vm: MainViewModel, nav: NavController, onLanguageChanged: () 
             item { HorizontalDivider(); SectionTitle(stringResource(R.string.plans_section)) }
             item { Item(Icons.Default.Autorenew, stringResource(R.string.recurring_income), stringResource(R.string.recurring_income_sub)) { nav.navigate(Routes.RECURRING_INCOME) } }
             item { Item(Icons.Default.Savings, stringResource(R.string.savings_goals), stringResource(R.string.savings_goals_sub)) { nav.navigate(Routes.GOALS) } }
+            item { Item(Icons.Default.CreditCard, stringResource(R.string.debts), stringResource(R.string.debts_sub)) { nav.navigate(Routes.DEBTS) } }
 
             item { HorizontalDivider(); SectionTitle(stringResource(R.string.notifications)) }
             item { SwitchItem(Icons.Default.Notifications, stringResource(R.string.bill_reminders), st.notificationsEnabled) { v -> vm.updateSettings { it.copy(notificationsEnabled = v) } } }

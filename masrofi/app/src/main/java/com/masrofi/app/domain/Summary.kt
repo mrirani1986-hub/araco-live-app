@@ -7,6 +7,8 @@ import com.masrofi.app.data.Category
 import com.masrofi.app.data.Cycle
 import com.masrofi.app.data.Expense
 import com.masrofi.app.data.Income
+import com.masrofi.app.data.Debt
+import com.masrofi.app.data.DebtPayment
 import com.masrofi.app.data.RecurringIncome
 import com.masrofi.app.data.SavingsDeposit
 import com.masrofi.app.data.SavingsGoal
@@ -24,6 +26,8 @@ data class Snapshot(
     val recurringIncomes: List<RecurringIncome> = emptyList(),
     val goals: List<SavingsGoal> = emptyList(),
     val deposits: List<SavingsDeposit> = emptyList(),
+    val debts: List<Debt> = emptyList(),
+    val debtPayments: List<DebtPayment> = emptyList(),
 ) {
     val ranges: List<CycleRange> = CycleMath.ranges(cycles)
     val current: CycleRange? get() = ranges.lastOrNull()
@@ -42,6 +46,54 @@ data class Snapshot(
     fun pendingRecurring(): List<RecurringIncome> {
         val r = current ?: return emptyList()
         return recurringIncomes.filter { it.active && receivedIn(it, r) == null }
+    }
+
+    private val expenseById by lazy { expenses.associateBy { it.id } }
+    private val incomeById by lazy { incomes.associateBy { it.id } }
+
+    /** Amount and currency of a repayment; a linked expense / income is the source of truth (it may have been edited). */
+    fun paymentValue(p: DebtPayment): Pair<Double, String> {
+        p.expenseId?.let { id -> expenseById[id]?.let { return it.amount to it.currency } }
+        p.incomeId?.let { id -> incomeById[id]?.let { return it.amount to it.currency } }
+        return p.amount to p.currency
+    }
+
+    fun paymentsOf(d: Debt) = debtPayments.filter { it.debtId == d.id }
+
+    fun debtStatuses(today: Long = CycleMath.today()): List<DebtStatus> = debts.map { debtStatus(it, today) }
+
+    fun debtStatus(d: Debt, today: Long = CycleMath.today()): DebtStatus {
+        val pays = paymentsOf(d)
+        fun inDebtCur(p: DebtPayment) = paymentValue(p).let { (a, c) -> settings.convert(a, c, d.currency) }
+        val paid = pays.sumOf { inDebtCur(it) }
+        val remaining = (d.amount - paid).coerceAtLeast(0.0)
+        val settled = remaining < 0.005 || (d.currency == com.masrofi.app.data.Currency.LBP && remaining < 1.0)
+        val r = current
+        var nextDue: Long? = null
+        var dueNow = 0.0 // what should be paid by the end of the current cycle (debt currency)
+        if (!settled) {
+            if (d.hasInstallments && r != null) {
+                // Only payments from the cycle's real start (the first cycle also covers older history).
+                val paidInCycle = pays.filter { it.day >= r.cycle.startDay && r.contains(it.day) }.sumOf { inDebtCur(it) }
+                val dateThis = CycleMath.dayInCycle(d.installmentDay!!, r.cycle.startDay).toEpochDay()
+                val owedThis = if (dateThis >= d.startDay && dateThis <= r.cycle.plannedEndDay) (d.installment!! - paidInCycle).coerceAtLeast(0.0) else 0.0
+                if (owedThis > 0.005) {
+                    nextDue = dateThis
+                    dueNow = minOf(owedThis, remaining)
+                } else {
+                    nextDue = CycleMath.dayInCycle(d.installmentDay, r.cycle.plannedEndDay + 1).toEpochDay()
+                }
+                // The final date wins once it is closer.
+                d.dueDate?.let { if (it <= nextDue) { nextDue = it; if (it <= r.cycle.plannedEndDay) dueNow = remaining } }
+            } else if (d.dueDate != null) {
+                nextDue = d.dueDate
+                if (r != null && d.dueDate <= r.cycle.plannedEndDay) dueNow = remaining
+            }
+        }
+        return DebtStatus(
+            debt = d, paid = paid, remaining = remaining, settled = settled, nextDue = nextDue,
+            overdue = nextDue != null && nextDue < today, dueThisCycle = dueNow,
+        )
     }
 
     fun goalStatuses(today: Long = CycleMath.today()): List<GoalStatus> = goals.map { g ->
@@ -102,7 +154,9 @@ data class Snapshot(
         val remaining = income - spent - saved
         val unpaid = if (r.isCurrent) billsDueIn(r).filter { paymentOf(it, r.cycle.id) == null } else emptyList()
         val unpaidTotal = unpaid.sumOf { s.toMain(it.amount, it.currency) }
-        val afterBills = remaining - unpaidTotal
+        // Debt installments / due debts I still have to pay this cycle are reserved like bills.
+        val debtDue = if (r.isCurrent) debtStatuses(today).filter { it.debt.iOwe }.sumOf { s.toMain(it.dueThisCycle, it.debt.currency) } else 0.0
+        val afterBills = remaining - unpaidTotal - debtDue
         val daysLeft = if (r.isCurrent) (r.cycle.plannedEndDay - today + 1).coerceAtLeast(0) else 0L
         val todayExp = exp.filter { it.day == today }
         val todaySpent = todayExp.sumOf { s.toMain(it.amount, it.currency) }
@@ -115,7 +169,7 @@ data class Snapshot(
             .toList().sortedByDescending { it.second }
         val byDay = exp.groupBy { it.day }.mapValues { (_, v) -> v.sumOf { s.toMain(it.amount, it.currency) } }
         return CycleSummary(
-            range = r, income = income, spent = spent, remaining = remaining, saved = saved,
+            range = r, income = income, spent = spent, remaining = remaining, saved = saved, debtDue = debtDue,
             expectedIncome = if (r.isCurrent) pendingRecurring().sumOf { s.toMain(it.amount, it.currency) } else 0.0,
             unpaidBills = unpaid, unpaidTotal = unpaidTotal, afterBills = afterBills,
             daysLeft = daysLeft, dailyAllowance = allowance, todaySpent = todaySpent,
@@ -135,6 +189,21 @@ data class BudgetStatus(val category: Category, val spent: Double, val limit: Do
     val left: Double get() = limit - spent
 }
 
+/** Where a debt stands; amounts in the debt's own currency. */
+data class DebtStatus(
+    val debt: Debt,
+    val paid: Double,
+    val remaining: Double,
+    val settled: Boolean,
+    /** Next installment or the final due date, if any. */
+    val nextDue: Long?,
+    val overdue: Boolean,
+    /** Still to pay (or receive) by the end of the current cycle. */
+    val dueThisCycle: Double,
+) {
+    val fraction: Double get() = if (debt.amount > 0) (paid / debt.amount).coerceIn(0.0, 1.0) else 0.0
+}
+
 /** Progress of a savings goal, amounts in the goal's own currency. */
 data class GoalStatus(val goal: SavingsGoal, val saved: Double, val left: Double, val suggestedPerMonth: Double?, val overdue: Boolean) {
     val fraction: Double get() = if (goal.target > 0) saved / goal.target else 0.0
@@ -146,6 +215,8 @@ data class CycleSummary(
     val income: Double,
     val spent: Double,
     val remaining: Double,
+    /** Debt payments still due this cycle, reserved from the balance (main currency). */
+    val debtDue: Double = 0.0,
     /** Net moved into savings goals during the cycle (main currency). */
     val saved: Double = 0.0,
     /** Recurring income not yet received this cycle (main currency, not part of the balance). */

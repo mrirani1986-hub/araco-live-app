@@ -97,6 +97,59 @@ data class SavingsDeposit(
     val createdAt: Long = System.currentTimeMillis(),
 )
 
+object DebtDirection {
+    /** Money I borrowed and have to pay back. */
+    const val I_OWE = "I_OWE"
+    /** Money I lent; someone has to pay me back. */
+    const val OWED_TO_ME = "OWED_TO_ME"
+}
+
+@Entity(tableName = "debts")
+data class Debt(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val person: String,
+    val direction: String,
+    /** Original amount, in [currency]. */
+    val amount: Double,
+    val currency: String,
+    val startDay: Long,
+    /** Final due date (epoch day), optional. */
+    val dueDate: Long? = null,
+    /** Optional monthly installment (in [currency]) due on [installmentDay]. */
+    val installment: Double? = null,
+    val installmentDay: Int? = null,
+    val reminders: Boolean = true,
+    val note: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+) {
+    val iOwe: Boolean get() = direction == DebtDirection.I_OWE
+    val hasInstallments: Boolean get() = (installment ?: 0.0) > 0 && installmentDay != null
+}
+
+/**
+ * A repayment. When it was recorded in the balance it links to the expense (I paid) or the income
+ * (I got paid back); that entry then holds the real amount and deleting it removes the payment.
+ */
+@Entity(
+    tableName = "debt_payments",
+    indices = [Index("debtId"), Index("expenseId"), Index("incomeId")],
+    foreignKeys = [
+        ForeignKey(entity = Debt::class, parentColumns = ["id"], childColumns = ["debtId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(entity = Expense::class, parentColumns = ["id"], childColumns = ["expenseId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(entity = Income::class, parentColumns = ["id"], childColumns = ["incomeId"], onDelete = ForeignKey.CASCADE),
+    ],
+)
+data class DebtPayment(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val debtId: Long,
+    val amount: Double,
+    val currency: String,
+    val day: Long,
+    val expenseId: Long? = null,
+    val incomeId: Long? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
 @Entity(tableName = "expenses", indices = [Index("day"), Index("categoryId"), Index("billId")])
 data class Expense(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

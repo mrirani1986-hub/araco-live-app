@@ -66,6 +66,7 @@ object Routes {
     const val CATEGORIES = "categories"
     const val RECURRING_INCOME = "recurring_income"
     const val GOALS = "goals"
+    const val DEBTS = "debts"
 }
 
 @Composable
@@ -132,6 +133,7 @@ private fun MainNav(vm: MainViewModel, activity: MainActivity) {
             composable(Routes.CATEGORIES) { CategoriesScreen(vm, nav) }
             composable(Routes.RECURRING_INCOME) { com.masrofi.app.ui.plans.RecurringIncomeScreen(vm, nav) }
             composable(Routes.GOALS) { com.masrofi.app.ui.plans.GoalsScreen(vm, nav) }
+            composable(Routes.DEBTS) { com.masrofi.app.ui.plans.DebtsScreen(vm, nav) }
             composable(
                 "expense?id={id}",
                 arguments = listOf(navArgument("id") { type = NavType.LongType; defaultValue = 0L }),

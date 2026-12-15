@@ -54,26 +54,56 @@ class BillReminderWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
             val amount = Fmt.money(bill.amount, bill.currency, lbp)
             val text = if (kind == "due") ctx.getString(R.string.notif_due_today, bill.name, amount)
             else ctx.getString(R.string.notif_due_in, bill.name, amount, s.notifyDaysBefore)
-            val pi = PendingIntent.getActivity(
-                applicationContext, 0,
-                Intent(applicationContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                PendingIntent.FLAG_IMMUTABLE,
-            )
-            val n = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle(ctx.getString(R.string.notif_title))
-                .setContentText(text)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-                .setContentIntent(pi)
-                .setAutoCancel(true)
-                .build()
-            try {
-                NotificationManagerCompat.from(applicationContext).notify(bill.id.toInt() * 10 + if (kind == "due") 1 else 2, n)
-                app.repo.settings.markNotified(key)
-            } catch (_: SecurityException) {
+            post(bill.id.toInt() * 10 + if (kind == "due") 1 else 2, ctx.getString(R.string.notif_title), text, key)
+        }
+        // Debts: installment / due date reminders, then a weekly nudge while overdue.
+        snap.debtStatuses(today).filter { it.debt.reminders && !it.settled && it.nextDue != null }.forEach { st ->
+            val d = st.debt
+            val due = st.nextDue!!
+            val kind = when {
+                due == today && s.notifyOnDueDay -> "due"
+                s.notifyDaysBefore > 0 && due - s.notifyDaysBefore == today -> "before"
+                due < today && (today - due) % 7 == 0L -> "late"
+                else -> null
+            } ?: return@forEach
+            val key = "debt_${d.id}_${due}_${kind}_$today"
+            if (app.repo.settings.wasNotified(key)) return@forEach
+            val amt = when {
+                st.dueThisCycle > 0 -> st.dueThisCycle
+                d.hasInstallments -> minOf(d.installment!!, st.remaining)
+                else -> st.remaining
             }
+            val amount = Fmt.money(amt, d.currency, lbp)
+            val text = when (kind) {
+                "due" -> ctx.getString(if (d.iOwe) R.string.notif_debt_pay_today else R.string.notif_debt_get_today, d.person, amount)
+                "before" -> ctx.getString(if (d.iOwe) R.string.notif_debt_pay_in else R.string.notif_debt_get_in, d.person, amount, s.notifyDaysBefore)
+                else -> ctx.getString(if (d.iOwe) R.string.notif_debt_pay_overdue else R.string.notif_debt_get_overdue, d.person, amount, Fmt.date(due, s.language))
+            }
+            post(100_000 + d.id.toInt() * 10 + when (kind) { "due" -> 1; "before" -> 2; else -> 3 }, ctx.getString(R.string.notif_debt_title), text, key)
         }
         return Result.success()
+    }
+
+    private suspend fun post(id: Int, title: String, text: String, key: String) {
+        val app = applicationContext as MasrofiApp
+        val pi = PendingIntent.getActivity(
+            applicationContext, 0,
+            Intent(applicationContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        val n = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .build()
+        try {
+            NotificationManagerCompat.from(applicationContext).notify(id, n)
+            app.repo.settings.markNotified(key)
+        } catch (_: SecurityException) {
+        }
     }
 
     companion object {

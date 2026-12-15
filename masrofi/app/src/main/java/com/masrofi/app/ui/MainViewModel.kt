@@ -16,6 +16,8 @@ import com.masrofi.app.data.Cycle
 import com.masrofi.app.data.CsvExporter
 import com.masrofi.app.data.Expense
 import com.masrofi.app.data.Income
+import com.masrofi.app.data.Debt
+import com.masrofi.app.data.DebtPayment
 import com.masrofi.app.data.RecurringIncome
 import com.masrofi.app.data.SavingsDeposit
 import com.masrofi.app.data.SavingsGoal
@@ -61,10 +63,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun saveIncome(i: Income) = viewModelScope.launch { repo.saveIncome(i) }
 
     fun deleteIncome(i: Income, msg: String, undo: String) = viewModelScope.launch {
-        repo.deleteIncome(i)
+        val removed = repo.deleteIncome(i)
         val r = snackbar.showSnackbar(msg, undo, duration = SnackbarDuration.Long)
-        if (r == SnackbarResult.ActionPerformed) repo.saveIncome(i)
+        if (r == SnackbarResult.ActionPerformed) repo.restoreIncome(i, removed)
     }
+
+    // Debts
+    fun saveDebt(d: Debt, openingNote: String?) = viewModelScope.launch { repo.saveDebt(d, openingNote) }
+
+    fun deleteDebt(d: Debt, msg: String, undo: String) = viewModelScope.launch {
+        val pays = repo.deleteDebt(d)
+        val r = snackbar.showSnackbar(msg, undo, duration = SnackbarDuration.Long)
+        if (r == SnackbarResult.ActionPerformed) repo.restoreDebt(d, pays)
+    }
+
+    fun addDebtPayment(d: Debt, amount: Double, currency: String, day: Long, record: Boolean, note: String, msg: String) = viewModelScope.launch {
+        repo.addDebtPayment(d, amount, currency, day, record, note)
+        snackbar.showSnackbar(msg, duration = SnackbarDuration.Short)
+    }
+
+    fun deleteDebtPayment(p: DebtPayment) = viewModelScope.launch { repo.deleteDebtPayment(p) }
 
     fun saveBill(b: Bill) = viewModelScope.launch { repo.saveBill(b) }
 
