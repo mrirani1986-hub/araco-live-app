@@ -20,7 +20,7 @@ import org.robolectric.annotation.Config
 
 /** The full 13-step scenario from the brief, asserted after every step. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], application = android.app.Application::class)
 class ScenarioTest {
     private val env = TestEnv()
     private val svc = env.svc

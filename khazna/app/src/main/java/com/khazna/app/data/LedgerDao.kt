@@ -102,6 +102,8 @@ interface LedgerDao {
     @Query("SELECT * FROM expense_lines WHERE voucherId = :voucherId ORDER BY id")
     suspend fun expensesOf(voucherId: Long): List<ExpenseLineEntity>
     @Query("SELECT * FROM expense_lines ORDER BY createdAt, id") suspend fun expenses(): List<ExpenseLineEntity>
+    @Query("SELECT * FROM expense_lines ORDER BY createdAt, id") fun expensesFlow(): Flow<List<ExpenseLineEntity>>
+    @Query("SELECT * FROM vouchers ORDER BY createdAt, id") fun allVouchersFlow(): Flow<List<VoucherEntity>>
 
     // ---------- floats ----------
     @Insert suspend fun insertFloat(f: FloatEntity): Long
