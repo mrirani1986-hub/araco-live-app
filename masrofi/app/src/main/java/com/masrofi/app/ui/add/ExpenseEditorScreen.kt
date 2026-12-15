@@ -211,7 +211,26 @@ fun ExpenseEditorScreen(main: MainViewModel, onClose: () -> Unit, vm: ExpenseEdi
             }
             if (!WindowInsets.isImeVisible) Keypad(vm.currency == Currency.USD, vm::key)
             Button(
-                onClick = { vm.save(onClose) },
+                onClick = {
+                    // Warn when this expense pushes its category near or over its budget.
+                    val r = s.current
+                    val cat = categories.firstOrNull { it.id == vm.categoryId }
+                    if (r != null && cat?.budget != null && r.contains(vm.day)) {
+                        val st = s.settings
+                        val limit = st.toMain(cat.budget, cat.budgetCurrency ?: st.mainCurrency)
+                        val others = s.expensesIn(r).filter { it.categoryId == cat.id && it.id != vm.original?.id }
+                            .sumOf { st.toMain(it.amount, it.currency) }
+                        val after = others + st.toMain(vm.amount, vm.currency)
+                        val name = categoryName(ctx, cat)
+                        val msg = when {
+                            after > limit -> ctx.getString(R.string.budget_alert_over, name, Fmt.money(after - limit, st.mainCurrency, ctx.getString(R.string.lbp_symbol)))
+                            after >= limit * 0.8 && others < limit * 0.8 -> ctx.getString(R.string.budget_alert_near, (after / limit * 100).toInt(), name)
+                            else -> null
+                        }
+                        if (msg != null) main.notify(msg)
+                    }
+                    vm.save(onClose)
+                },
                 enabled = vm.canSave,
                 modifier = Modifier.fillMaxWidth().padding(16.dp).height(56.dp),
             ) { Text(stringResource(R.string.save), fontSize = 18.sp) }

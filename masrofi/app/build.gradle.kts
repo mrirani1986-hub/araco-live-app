@@ -26,8 +26,8 @@ android {
         applicationId = "com.masrofi.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
     }
 
     signingConfigs {
@@ -69,6 +69,8 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        // Robolectric + Compose keep static state (roots, locale) per JVM: give each test class its own.
+        unitTests.all { it.forkEvery = 1 }
     }
 
     packaging {

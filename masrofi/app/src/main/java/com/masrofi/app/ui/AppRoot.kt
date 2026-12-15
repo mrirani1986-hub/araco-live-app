@@ -87,6 +87,14 @@ private fun MainNav(vm: MainViewModel, activity: MainActivity) {
     val showBar = tabs.any { it.route == route }
 
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val openAdd by activity.openAdd
+    // Wait until the NavHost has set its graph (first back stack entry) before navigating.
+    LaunchedEffect(openAdd, entry != null) {
+        if (openAdd && entry != null) {
+            activity.openAdd.value = false
+            nav.navigate(Routes.expense()) { launchSingleTop = true }
+        }
+    }
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= 33) permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }

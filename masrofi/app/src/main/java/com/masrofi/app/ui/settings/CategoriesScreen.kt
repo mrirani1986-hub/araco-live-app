@@ -59,6 +59,10 @@ import com.masrofi.app.ui.MainViewModel
 import com.masrofi.app.ui.components.CategoryBadge
 import com.masrofi.app.ui.components.ConfirmDialog
 import com.masrofi.app.ui.components.categoryName
+import com.masrofi.app.ui.components.CurrencyToggle
+import com.masrofi.app.ui.components.NumberField
+import com.masrofi.app.ui.components.money
+import com.masrofi.app.util.Fmt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -82,6 +86,9 @@ fun CategoriesScreen(vm: MainViewModel, nav: NavController) {
             items(s.categories, key = { it.id }) { c ->
                 ListItem(
                     headlineContent = { Text(categoryName(c)) },
+                    supportingContent = c.budget?.let { b ->
+                        { Text(stringResource(R.string.budget_per_cycle, money(b, c.budgetCurrency ?: s.settings.mainCurrency))) }
+                    },
                     leadingContent = { CategoryBadge(c) },
                     modifier = Modifier.clickable { editing = c; showEditor = true },
                 )
@@ -90,7 +97,7 @@ fun CategoriesScreen(vm: MainViewModel, nav: NavController) {
     }
     if (showEditor) {
         CategoryDialog(
-            existing = editing, nextOrder = (s.categories.maxOfOrNull { it.sortOrder } ?: 0) + 1,
+            existing = editing, mainCurrency = s.settings.mainCurrency, nextOrder = (s.categories.maxOfOrNull { it.sortOrder } ?: 0) + 1,
             onSave = { vm.saveCategory(it) }, onDelete = { vm.deleteCategory(it) }, onDismiss = { showEditor = false },
         )
     }
@@ -98,18 +105,23 @@ fun CategoriesScreen(vm: MainViewModel, nav: NavController) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CategoryDialog(existing: Category?, nextOrder: Int, onSave: (Category) -> Unit, onDelete: (Category) -> Unit, onDismiss: () -> Unit) {
+private fun CategoryDialog(existing: Category?, mainCurrency: String, nextOrder: Int, onSave: (Category) -> Unit, onDelete: (Category) -> Unit, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     var name by remember { mutableStateOf(existing?.let { categoryName(ctx, it) } ?: "") }
     var emoji by remember { mutableStateOf(existing?.emoji ?: DefaultCategories.emojiChoices.first()) }
     var color by remember { mutableLongStateOf(existing?.color ?: DefaultCategories.colorChoices.first()) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var budget by remember { mutableStateOf(existing?.budget?.let { Fmt.number(it, existing.budgetCurrency ?: mainCurrency).replace(",", "") } ?: "") }
+    var budgetCurrency by remember { mutableStateOf(existing?.budgetCurrency ?: mainCurrency) }
+    val budgetValue = Fmt.parse(budget)?.takeIf { it > 0 }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(if (existing == null) R.string.add_category else R.string.edit_category)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                NumberField(budget, { budget = it }, stringResource(R.string.budget_hint), Modifier.fillMaxWidth())
+                if (budget.isNotBlank()) CurrencyToggle(budgetCurrency, { budgetCurrency = it }, Modifier.fillMaxWidth())
                 Text(stringResource(R.string.icon), style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     DefaultCategories.emojiChoices.forEach { e ->
@@ -136,12 +148,12 @@ private fun CategoryDialog(existing: Category?, nextOrder: Int, onSave: (Categor
             }
         },
         confirmButton = {
-            TextButton(enabled = name.isNotBlank(), onClick = {
+            TextButton(enabled = name.isNotBlank() && (budget.isBlank() || budgetValue != null), onClick = {
                 val base = existing ?: Category(emoji = emoji, color = color, sortOrder = nextOrder)
                 // Keep the default (translatable) name unless the user actually renamed it.
                 val defaultName = existing?.let { if (it.key != null) categoryName(ctx, it.copy(name = null)) else null }
                 val newName = name.trim().takeIf { it != defaultName }
-                onSave(base.copy(name = newName, emoji = emoji, color = color))
+                onSave(base.copy(name = newName, emoji = emoji, color = color, budget = budgetValue, budgetCurrency = budgetValue?.let { budgetCurrency }))
                 onDismiss()
             }) { Text(stringResource(R.string.save)) }
         },

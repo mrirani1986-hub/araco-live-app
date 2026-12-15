@@ -5,4 +5,10 @@
     </style>
     <color name="window_bg">#F7FAF9</color>
     <color name="ic_bg">#00695C</color>
+    <color name="widget_bg">#F2FFFFFF</color>
+    <color name="widget_text">#1B1F1E</color>
+    <color name="widget_sub">#5F6B68</color>
+    <color name="widget_accent">#00695C</color>
+    <color name="widget_chip">#DDEFEC</color>
+    <color name="widget_red">#D32F2F</color>
 </resources>

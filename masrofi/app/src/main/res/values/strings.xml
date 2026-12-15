@@ -207,4 +207,20 @@
     <string name="one_time_hint">مرة واحدة فقط، في التاريخ المحدد</string>
     <string name="monthly">شهرية</string>
     <string name="one_time">مرة واحدة</string>
+    <string name="budgets">الميزانيات</string>
+    <string name="budget_hint">ميزانية شهرية (اختياري)</string>
+    <string name="budget_per_cycle">الميزانية: %1$s بالشهر</string>
+    <string name="budget_left">متبقٍ %1$s</string>
+    <string name="budget_over">تجاوزت الميزانية بـ %1$s</string>
+    <string name="budget_alert_over">⚠️ تجاوزت ميزانية %1$s بـ %2$s</string>
+    <string name="budget_alert_near">استخدمت %1$d%% من ميزانية %2$s</string>
+    <string name="widget_name">رصيد مصروفي</string>
+    <string name="widget_description">الرصيد المتبقي والمسموح اليومي مع زر إضافة مصروف</string>
+    <string name="widget_remaining">الرصيد المتبقي</string>
+    <string name="widget_allowance">المسموح اليوم</string>
+    <string name="widget_days">أيام متبقية</string>
+    <string name="widget_today">مصروف اليوم: %1$s</string>
+    <string name="widget_setup">افتح مصروفي لإعداد الراتب</string>
+    <string name="widget_hide_amounts">إخفاء المبالغ في الويدجت</string>
+    <string name="widget_section">ويدجت الشاشة الرئيسية</string>
 </resources>

@@ -60,9 +60,35 @@ import com.masrofi.app.ui.components.IncomeRow
 import com.masrofi.app.ui.components.SectionTitle
 import com.masrofi.app.ui.components.SwipeRow
 import com.masrofi.app.ui.components.money
+import com.masrofi.app.ui.components.categoryName
+import com.masrofi.app.ui.reports.HBar
+import com.masrofi.app.domain.BudgetStatus
 import com.masrofi.app.ui.theme.Orange
 import com.masrofi.app.ui.theme.Red
 import com.masrofi.app.util.Fmt
+
+@Composable
+fun BudgetRow(b: BudgetStatus, main: String) {
+    val color = when {
+        b.fraction >= 0.9 -> Red
+        b.fraction >= 0.75 -> Orange
+        else -> MaterialTheme.colorScheme.primary
+    }
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("${b.category.emoji} ${categoryName(b.category)}", Modifier.weight(1f), maxLines = 1, style = MaterialTheme.typography.bodyMedium)
+            Text(money(b.spent, main) + " / " + money(b.limit, main), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(4.dp))
+        HBar(b.fraction.toFloat(), color)
+        Text(
+            if (b.left >= 0) stringResource(R.string.budget_left, money(b.left, main))
+            else stringResource(R.string.budget_over, money(-b.left, main)),
+            style = MaterialTheme.typography.labelSmall,
+            color = if (b.left < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -187,6 +213,15 @@ fun HomeScreen(vm: MainViewModel, nav: NavController) {
                             )
                         }
                         Text(money(sum.unpaidTotal, settings.mainCurrency), fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            // Budgets per category
+            if (sum.budgets.isNotEmpty()) item {
+                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clickable { nav.navigate(Routes.CATEGORIES) }) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(stringResource(R.string.budgets), fontWeight = FontWeight.SemiBold)
+                        sum.budgets.forEach { b -> BudgetRow(b, settings.mainCurrency) }
                     }
                 }
             }

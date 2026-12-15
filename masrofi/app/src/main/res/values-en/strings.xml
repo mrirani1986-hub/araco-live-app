@@ -206,4 +206,20 @@
     <string name="one_time_hint">Only once, on the chosen date</string>
     <string name="monthly">Monthly</string>
     <string name="one_time">One-time</string>
+    <string name="budgets">Budgets</string>
+    <string name="budget_hint">Monthly budget (optional)</string>
+    <string name="budget_per_cycle">Budget: %1$s per month</string>
+    <string name="budget_left">%1$s left</string>
+    <string name="budget_over">Over budget by %1$s</string>
+    <string name="budget_alert_over">⚠️ %1$s is over budget by %2$s</string>
+    <string name="budget_alert_near">You used %1$d%% of the %2$s budget</string>
+    <string name="widget_name">Masrofi balance</string>
+    <string name="widget_description">Remaining balance and daily allowance, with an add-expense button</string>
+    <string name="widget_remaining">Remaining balance</string>
+    <string name="widget_allowance">Safe today</string>
+    <string name="widget_days">Days left</string>
+    <string name="widget_today">Today: %1$s</string>
+    <string name="widget_setup">Open Masrofi to set up your salary</string>
+    <string name="widget_hide_amounts">Hide amounts on the widget</string>
+    <string name="widget_section">Home screen widget</string>
 </resources>

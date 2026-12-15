@@ -28,6 +28,9 @@ data class Category(
     val emoji: String,
     val color: Long,
     val sortOrder: Int = 0,
+    /** Optional spending limit per salary cycle, in [budgetCurrency]. */
+    @ColumnInfo(defaultValue = "NULL") val budget: Double? = null,
+    @ColumnInfo(defaultValue = "NULL") val budgetCurrency: String? = null,
 )
 
 @Entity(tableName = "cycles")

@@ -47,8 +47,7 @@ class AppFlowTest {
 
     @Test fun fullFlow() {
         // First run: Arabic setup screen
-        rule.waitForIdle()
-        rule.onNodeWithText(str(R.string.welcome)).assertExists()
+        rule.waitUntil(10_000) { rule.onAllNodesWithText(str(R.string.welcome)).fetchSemanticsNodes().isNotEmpty() }
         assertEquals("أهلاً بك في مصروفي", str(R.string.welcome))
         setup()
         rule.onAllNodesWithText("$1,000", substring = true).onFirst().assertIsDisplayed()
@@ -113,7 +112,7 @@ class AppFlowTest {
             app.repo.replaceAll(app.repo.dump().copy(expenses = emptyList(), payments = emptyList()))
             assertEquals(0, app.repo.snapshot.filterNotNull().first { it.expenses.isEmpty() }.expenses.size)
             BackupManager.restore(app, app.repo, Uri.fromFile(f))
-            val restored = app.repo.snapshot.filterNotNull().first { it.expenses.size == 3 }
+            val restored = app.repo.snapshot.filterNotNull().first { it.expenses.size == 3 && it.payments.isNotEmpty() }
             assertEquals(1, restored.payments.size)
         }
     }
@@ -121,6 +120,8 @@ class AppFlowTest {
 
 class TestApp : MasrofiApp() {
     override fun onCreate() {
+        // LocaleHelper sets the JVM default locale; reset it so one test's language can't leak into the next.
+        java.util.Locale.setDefault(java.util.Locale.US)
         WorkManagerTestInitHelper.initializeTestWorkManager(this)
         super.onCreate()
     }

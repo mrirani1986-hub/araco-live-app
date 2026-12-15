@@ -32,7 +32,8 @@ class ExpenseEditorViewModel(app: Application, handle: SavedStateHandle) : Andro
     var loaded by mutableStateOf(!isEdit)
         private set
 
-    private var original: Expense? = null
+    var original: Expense? = null
+        private set
 
     init {
         if (isEdit) viewModelScope.launch {

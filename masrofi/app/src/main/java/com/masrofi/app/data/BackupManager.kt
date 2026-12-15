@@ -31,6 +31,7 @@ object BackupManager {
             put("categories", JSONArray(d.categories.map {
                 JSONObject().put("id", it.id).put("key", it.key ?: JSONObject.NULL).put("name", it.name ?: JSONObject.NULL)
                     .put("emoji", it.emoji).put("color", it.color).put("sortOrder", it.sortOrder)
+                    .put("budget", it.budget ?: JSONObject.NULL).put("budgetCurrency", it.budgetCurrency ?: JSONObject.NULL)
             }))
             put("cycles", JSONArray(d.cycles.map {
                 JSONObject().put("id", it.id).put("startDay", it.startDay).put("plannedEndDay", it.plannedEndDay)
@@ -97,7 +98,8 @@ object BackupManager {
 
         val data = BackupData(
             categories = root.getJSONArray("categories").map {
-                Category(it.getLong("id"), it.optStr("key"), it.optStr("name"), it.getString("emoji"), it.getLong("color"), it.getInt("sortOrder"))
+                Category(it.getLong("id"), it.optStr("key"), it.optStr("name"), it.getString("emoji"), it.getLong("color"), it.getInt("sortOrder"),
+                    if (it.isNull("budget") || !it.has("budget")) null else it.getDouble("budget"), it.optStr("budgetCurrency"))
             },
             cycles = root.getJSONArray("cycles").map { Cycle(it.getLong("id"), it.getLong("startDay"), it.getLong("plannedEndDay")) },
             incomes = root.getJSONArray("incomes").map {

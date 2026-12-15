@@ -4,4 +4,10 @@
         <item name="android:windowBackground">@color/window_bg</item>
     </style>
     <color name="window_bg">#0F1513</color>
+    <color name="widget_bg">#F21B2220</color>
+    <color name="widget_text">#E6ECEA</color>
+    <color name="widget_sub">#A9B6B2</color>
+    <color name="widget_accent">#80CBC4</color>
+    <color name="widget_chip">#2A3532</color>
+    <color name="widget_red">#EF5350</color>
 </resources>

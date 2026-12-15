@@ -53,6 +53,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         else e.receiptPath?.let { withContext(Dispatchers.IO) { Files.receipt(ctx, it).delete() } }
     }
 
+    fun notify(msg: String) = viewModelScope.launch { snackbar.showSnackbar(msg, withDismissAction = true, duration = SnackbarDuration.Long) }
+
     fun saveIncome(i: Income) = viewModelScope.launch { repo.saveIncome(i) }
 
     fun deleteIncome(i: Income, msg: String, undo: String) = viewModelScope.launch {

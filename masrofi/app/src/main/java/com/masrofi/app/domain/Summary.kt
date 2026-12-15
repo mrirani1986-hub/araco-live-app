@@ -93,8 +93,17 @@ data class Snapshot(
             todayDiscretionary = todayDiscretionary,
             usedFraction = if (income > 0) (spent / income) else if (spent > 0) 1.0 else 0.0,
             byCategory = byCategory, byDay = byDay,
+            budgets = categories.filter { (it.budget ?: 0.0) > 0 }.map { c ->
+                BudgetStatus(c, byCategory.firstOrNull { it.first == c.id }?.second ?: 0.0, s.toMain(c.budget!!, c.budgetCurrency ?: s.mainCurrency))
+            }.sortedByDescending { it.fraction },
         )
     }
+}
+
+/** Spending of one category against its budget, both in the main currency. */
+data class BudgetStatus(val category: Category, val spent: Double, val limit: Double) {
+    val fraction: Double get() = if (limit > 0) spent / limit else 0.0
+    val left: Double get() = limit - spent
 }
 
 data class CycleSummary(
@@ -112,6 +121,7 @@ data class CycleSummary(
     val usedFraction: Double,
     val byCategory: List<Pair<Long, Double>>,
     val byDay: Map<Long, Double>,
+    val budgets: List<BudgetStatus> = emptyList(),
 ) {
     val overAllowanceToday: Boolean get() = range.isCurrent && todayDiscretionary > 0 && todayDiscretionary > dailyAllowance.coerceAtLeast(0.0)
     val cycleEnded: Boolean get() = range.isCurrent && daysLeft == 0L

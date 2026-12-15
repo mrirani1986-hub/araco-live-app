@@ -1,6 +1,8 @@
 package com.masrofi.app
 
 import android.content.Context
+import android.content.Intent
+import com.masrofi.app.widget.BalanceWidget
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.compose.setContent
@@ -17,6 +19,8 @@ import com.masrofi.app.util.LocaleHelper
 class MainActivity : FragmentActivity() {
     /** True while the PIN / fingerprint screen must be shown. */
     val locked = mutableStateOf(false)
+    /** Set when the widget's "+" opened the app: go straight to quick-add. */
+    val openAdd = mutableStateOf(false)
     private var stoppedAt = 0L
 
     private val processObserver = object : DefaultLifecycleObserver {
@@ -40,12 +44,18 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         val settings = (application as MasrofiApp).repo.settings.current
         locked.value = savedInstanceState?.getBoolean("locked") ?: settings.lockEnabled
+        if (savedInstanceState == null && intent?.action == BalanceWidget.ACTION_ADD) openAdd.value = true
         ProcessLifecycleOwner.get().lifecycle.addObserver(processObserver)
         setContent {
             MasrofiTheme {
                 AppRoot(activity = this)
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == BalanceWidget.ACTION_ADD) openAdd.value = true
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

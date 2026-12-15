@@ -125,4 +125,28 @@ class DomainTest {
         assertEquals(emptyList<Bill>(), paid.upcomingBills())
         assertEquals(30.0, paid.nextCycleBillsTotal(), 1e-9)
     }
+
+    @Test fun budgets_convertAndSortByUsage() {
+        val today = CycleMath.today()
+        val snap = Snapshot(
+            settings = AppSettings(onboarded = true, rate = 100_000.0),
+            categories = listOf(
+                Category(1, "groceries", null, "🛒", 0, 0, budget = 200.0, budgetCurrency = Currency.USD),
+                Category(2, "fuel", null, "⛽", 0, 1, budget = 5_000_000.0, budgetCurrency = Currency.LBP), // $50
+                Category(3, "other", null, "📦", 0, 2),
+            ),
+            cycles = listOf(Cycle(1, today - 2, today + 20)),
+            expenses = listOf(
+                Expense(1, 50.0, Currency.USD, 1, day = today),
+                Expense(2, 6_000_000.0, Currency.LBP, 2, day = today), // $60
+                Expense(3, 10.0, Currency.USD, 3, day = today),
+            ),
+            incomes = emptyList(), bills = emptyList(), payments = emptyList(),
+        )
+        val b = snap.summary(snap.current!!, today).budgets
+        assertEquals(listOf(2L, 1L), b.map { it.category.id })
+        assertEquals(50.0, b[0].limit, 1e-9)
+        assertEquals(-10.0, b[0].left, 1e-9)
+        assertEquals(0.25, b[1].fraction, 1e-9)
+    }
 }

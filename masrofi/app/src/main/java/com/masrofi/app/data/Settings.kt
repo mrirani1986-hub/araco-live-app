@@ -24,6 +24,7 @@ data class AppSettings(
     val pinSalt: String = "",
     val pinLength: Int = 0,
     val biometricEnabled: Boolean = false,
+    val widgetHideAmounts: Boolean = false,
     val lastCategoryId: Long = 0,
     val lastCurrency: String = Currency.USD,
 ) {
@@ -61,6 +62,7 @@ class SettingsStore(context: Context) {
         pinSalt = prefs.getString("pinSalt", "") ?: "",
         pinLength = prefs.getInt("pinLength", 0),
         biometricEnabled = prefs.getBoolean("biometricEnabled", false),
+        widgetHideAmounts = prefs.getBoolean("widgetHideAmounts", false),
         lastCategoryId = prefs.getLong("lastCategoryId", 0),
         lastCurrency = prefs.getString("lastCurrency", Currency.USD) ?: Currency.USD,
     )
@@ -84,6 +86,7 @@ class SettingsStore(context: Context) {
             putString("pinSalt", s.pinSalt)
             putInt("pinLength", s.pinLength)
             putBoolean("biometricEnabled", s.biometricEnabled)
+            putBoolean("widgetHideAmounts", s.widgetHideAmounts)
             putLong("lastCategoryId", s.lastCategoryId)
             putString("lastCurrency", s.lastCurrency)
         }

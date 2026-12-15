@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -136,6 +137,9 @@ fun SettingsScreen(vm: MainViewModel, nav: NavController, onLanguageChanged: () 
                     SwitchItem(Icons.Default.Fingerprint, stringResource(R.string.use_fingerprint), st.biometricEnabled) { v -> vm.updateSettings { it.copy(biometricEnabled = v) } }
                 }
             }
+
+            item { HorizontalDivider(); SectionTitle(stringResource(R.string.widget_section)) }
+            item { SwitchItem(Icons.Default.VisibilityOff, stringResource(R.string.widget_hide_amounts), st.widgetHideAmounts) { v -> vm.updateSettings { it.copy(widgetHideAmounts = v) } } }
 
             item { HorizontalDivider(); SectionTitle(stringResource(R.string.data)) }
             item { Item(Icons.Default.TableChart, stringResource(R.string.export_cycle_csv), null) { vm.exportCsv(s.current, ctx.getString(R.string.share_csv)) } }
