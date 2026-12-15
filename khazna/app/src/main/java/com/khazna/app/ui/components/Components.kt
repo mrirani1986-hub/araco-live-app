@@ -229,9 +229,13 @@ fun AmountDisplay(raw: String, currency: Currency, onCurrency: ((Currency) -> Un
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 displayRaw(raw), modifier = Modifier.weight(1f).semantics { contentDescription = label },
-                style = MaterialTheme.typography.displayMedium.copy(textDirection = TextDirection.Ltr, fontFeatureSettings = "tnum", fontSize = 44.sp),
+                style = MaterialTheme.typography.displayMedium.copy(
+                    textDirection = TextDirection.Ltr, fontFeatureSettings = "tnum",
+                    fontSize = if (displayRaw(raw).length > 9) 34.sp else 44.sp,
+                ),
                 maxLines = 1, color = if (raw.isEmpty()) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Start,
+                // the figure sits at the reading start: right in Arabic, left in English
+                textAlign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextAlign.Right else TextAlign.Left,
             )
             if (onCurrency != null) CurrencyToggle(currency, onCurrency)
             else Text(Fmt.curShort(currency), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

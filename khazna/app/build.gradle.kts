@@ -65,6 +65,7 @@ android {
             all {
                 it.maxHeapSize = "3g"
                 it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+                it.systemProperty("roborazzi.test.record", "true")
             }
         }
     }

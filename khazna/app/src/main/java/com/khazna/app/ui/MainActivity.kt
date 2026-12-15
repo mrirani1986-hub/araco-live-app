@@ -67,9 +67,13 @@ fun Root(activity: FragmentActivity) {
     AutoLockTicker()
 }
 
+/** The current navigation controller; used by the screenshot tests to open each screen. */
+internal var lastNav: androidx.navigation.NavHostController? = null
+
 @Composable
 fun AppNav() {
     val nav = rememberNavController()
+    lastNav = nav
     CompositionLocalProvider(LocalNav provides nav) {
         NavHost(nav, startDestination = R.HOME) { routes() }
     }

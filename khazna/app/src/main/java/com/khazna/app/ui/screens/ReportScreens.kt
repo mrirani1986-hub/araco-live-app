@@ -1,5 +1,9 @@
 package com.khazna.app.ui.screens
 
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -189,7 +193,11 @@ fun ReportView(r: Report) {
         }
         r.tables.forEach { t ->
             SectionCard(t.title) {
+              // wide tables scroll sideways on narrow phones instead of squeezing the columns
+              BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val weights = t.cols.map { it.weight }
+                val wanted = (weights.sum() * 95f).dp
+                Column(Modifier.horizontalScroll(rememberScrollState()).width(if (wanted > maxWidth) wanted else maxWidth)) {
                 Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primaryContainer).padding(vertical = 6.dp, horizontal = 4.dp)) {
                     t.cols.forEachIndexed { i, c ->
                         Text(c.title, Modifier.weight(weights[i]), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -212,6 +220,8 @@ fun ReportView(r: Report) {
                         tot.forEachIndexed { i, cell -> Box(Modifier.weight(weights.getOrElse(i) { 1f }), contentAlignment = if (cell is Cell.N) Alignment.CenterEnd else Alignment.CenterStart) { CellText(cell, true) } }
                     }
                 }
+                }
+              }
             }
         }
         r.notes.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }

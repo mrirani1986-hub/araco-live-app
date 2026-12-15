@@ -66,6 +66,12 @@ object Money {
     }
 
     /** Number with currency, e.g. "$1,234.56" or "8,950,000 ل.ل". */
+    const val LRI = "\u2066"
+    const val PDI = "\u2069"
+
+    /** Removes the direction marks added by [format] (for plain-text uses such as file names). */
+    fun plain(s: String) = s.replace(LRI, "").replace(PDI, "")
+
     fun format(amount: Long, currency: Currency, arabic: Boolean = true, signed: Boolean = false): String {
         val sign = when {
             amount < 0 -> "−"
@@ -73,9 +79,11 @@ object Money {
             else -> ""
         }
         val n = number(Math.abs(amount), currency)
+        // The figure is wrapped in a left-to-right isolate so "−$5.00" never turns into
+        // "$5.00−" inside Arabic text.
         return when (currency) {
-            Currency.USD -> "$sign$$n"
-            Currency.LBP -> if (arabic) "$sign$n ل.ل" else "$sign$n LBP"
+            Currency.USD -> "$LRI$sign$$n$PDI"
+            Currency.LBP -> if (arabic) "$LRI$sign$n$PDI ل.ل" else "$LRI$sign$n$PDI LBP"
         }
     }
 

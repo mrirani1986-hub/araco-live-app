@@ -22,9 +22,9 @@ class MoneyTest {
     @Test fun formatting() {
         assertEquals("1,234.56", Money.number(123_456, USD))
         assertEquals("8,950,000", Money.number(8_950_000, LBP))
-        assertEquals("$1,000.00", Money.format(100_000, USD))
-        assertEquals("−$5.00", Money.format(-500, USD))
-        assertEquals("+8,950,000 ل.ل", Money.format(8_950_000, LBP, arabic = true, signed = true))
+        assertEquals("$1,000.00", Money.plain(Money.format(100_000, USD)))
+        assertEquals("−$5.00", Money.plain(Money.format(-500, USD)))
+        assertEquals("+8,950,000 ل.ل", Money.plain(Money.format(8_950_000, LBP, arabic = true, signed = true)))
         assertEquals("1,500", Money.number(150_000, USD, trimZeroCents = true))
         assertEquals("0.05", Money.number(5, USD))
     }

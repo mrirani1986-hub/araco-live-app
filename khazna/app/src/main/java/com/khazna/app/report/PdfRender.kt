@@ -46,6 +46,8 @@ class BitmapSink(private val w: Int, private val h: Int, private val scale: Floa
 }
 
 /** Shared drawing helpers: every string goes through StaticLayout so Arabic letters join and run right-to-left. */
+private val PHONE = Regex("""\+\d[\d ]{5,}\d""")
+
 class Ink(ctx: Context) {
     val regular: Typeface = ResourcesCompat.getFont(ctx, com.khazna.app.R.font.plex_arabic_400) ?: Typeface.DEFAULT
     val bold: Typeface = ResourcesCompat.getFont(ctx, com.khazna.app.R.font.plex_arabic_600) ?: Typeface.DEFAULT_BOLD
@@ -68,9 +70,13 @@ class Ink(ctx: Context) {
             opposite -> Layout.Alignment.ALIGN_OPPOSITE
             else -> Layout.Alignment.ALIGN_NORMAL
         }
-        return StaticLayout.Builder.obtain(text, 0, text.length, p, maxOf(1, width))
+        val t = if (number) text else isolateNumbers(text)
+        return StaticLayout.Builder.obtain(t, 0, t.length, p, maxOf(1, width))
             .setAlignment(align).setTextDirection(dir).setIncludePad(false).setLineSpacing(0f, 1.05f).build()
     }
+
+    /** Keeps phone numbers like "+961 1 234 567" in their written order inside Arabic text. */
+    private fun isolateNumbers(s: String) = PHONE.replace(s) { "\u2066${it.value}\u2069" }
 
     fun draw(c: Canvas, l: StaticLayout, x: Float, y: Float) { c.save(); c.translate(x, y); l.draw(c); c.restore() }
 
@@ -185,7 +191,7 @@ class ReportPdf(private val ctx: Context, private val r: Report, private val set
             val w = (widths.getOrElse(i) { 40f } - 2 * pad).toInt()
             val num = cell is Cell.N
             val p = when { head -> ink.paint(8.5f, true, petrol); cell is Cell.T && cell.bold -> bold; cell is Cell.N && cell.bold -> bold; else -> body }
-            ink.layout(cell.display(), p, w, number = num)
+            ink.layout(cell.display(), p, w, number = num, opposite = head && t.cols.getOrNull(i)?.numeric == true)
         }
         fun drawRow(ls: List<StaticLayout>, bg: Paint?, topBorder: Boolean = false) {
             val h = (ls.maxOfOrNull { it.height } ?: 10).toFloat() + 2 * pad
