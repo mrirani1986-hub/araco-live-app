@@ -1,5 +1,6 @@
 package com.masrofi.app.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -70,9 +71,14 @@ data class Bill(
     val amount: Double,
     val currency: String,
     val categoryId: Long,
+    /** Day of month for monthly bills (also kept for one-time bills). */
     val dueDay: Int,
     val active: Boolean = true,
-)
+    /** null = repeats every month on [dueDay]; otherwise a one-time bill due on this epoch day. */
+    @ColumnInfo(defaultValue = "NULL") val dueDate: Long? = null,
+) {
+    val isRecurring: Boolean get() = dueDate == null
+}
 
 @Entity(
     tableName = "bill_payments",

@@ -30,8 +30,34 @@ data class Snapshot(
 
     fun paymentFor(billId: Long, cycleId: Long) = payments.firstOrNull { it.billId == billId && it.cycleId == cycleId }
 
+    /** Payment that settles [bill] for cycle [cycleId]: one-time bills are settled by any payment. */
+    fun paymentOf(bill: Bill, cycleId: Long): BillPayment? =
+        if (bill.isRecurring) paymentFor(bill.id, cycleId) else payments.firstOrNull { it.billId == bill.id }
+
+    /** Bills to pay in cycle [r]: monthly ones, plus one-time bills due by the end of the cycle (overdue included). */
+    fun billsDueIn(r: CycleRange): List<Bill> = bills.filter { b ->
+        b.active && (b.isRecurring || b.dueDate!! <= r.cycle.plannedEndDay)
+    }
+
+    /** One-time bills due after the current cycle (e.g. next month). */
+    fun upcomingBills(): List<Bill> {
+        val r = current ?: return emptyList()
+        return bills.filter { it.active && !it.isRecurring && it.dueDate!! > r.cycle.plannedEndDay && paymentOf(it, r.cycle.id) == null }
+            .sortedBy { it.dueDate }
+    }
+
+    /** What the next cycle will cost in bills: every monthly bill + one-time bills dated in it. */
+    fun nextCycleBillsTotal(): Double {
+        val r = current ?: return 0.0
+        val nextStart = LocalDate.ofEpochDay(r.cycle.plannedEndDay + 1)
+        val nextEnd = CycleMath.plannedEnd(nextStart, settings.payday).toEpochDay()
+        return bills.filter { b -> b.active && (b.isRecurring || b.dueDate!! in nextStart.toEpochDay()..nextEnd && paymentOf(b, r.cycle.id) == null) }
+            .sumOf { settings.toMain(it.amount, it.currency) }
+    }
+
     /** Due date of [bill] inside cycle [r] (first matching day of month on/after the start). */
     fun dueDate(bill: Bill, r: CycleRange): LocalDate {
+        bill.dueDate?.let { return LocalDate.ofEpochDay(it) }
         val start = LocalDate.ofEpochDay(r.cycle.startDay)
         val inStartMonth = CycleMath.paydayIn(start.year, start.monthValue, bill.dueDay)
         if (!inStartMonth.isBefore(start)) return inStartMonth
@@ -46,7 +72,7 @@ data class Snapshot(
         val income = inc.sumOf { s.toMain(it.amount, it.currency) }
         val spent = exp.sumOf { s.toMain(it.amount, it.currency) }
         val remaining = income - spent
-        val unpaid = if (r.isCurrent) bills.filter { it.active && paymentFor(it.id, r.cycle.id) == null } else emptyList()
+        val unpaid = if (r.isCurrent) billsDueIn(r).filter { paymentOf(it, r.cycle.id) == null } else emptyList()
         val unpaidTotal = unpaid.sumOf { s.toMain(it.amount, it.currency) }
         val afterBills = remaining - unpaidTotal
         val daysLeft = if (r.isCurrent) (r.cycle.plannedEndDay - today + 1).coerceAtLeast(0) else 0L

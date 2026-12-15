@@ -10,6 +10,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -79,7 +81,7 @@ class AppFlowTest {
         rule.onNode(hasSetTextAction() and hasText(str(R.string.amount))).performTextInput("50")
         rule.onNodeWithText(str(R.string.save)).performClick()
         rule.waitUntil(5000) { rule.onAllNodesWithText(str(R.string.mark_paid)).fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText(str(R.string.mark_paid)).performClick()
+        rule.onNodeWithText(str(R.string.mark_paid)).performSemanticsAction(SemanticsActions.OnClick)
         rule.waitUntil(5000) { rule.onAllNodesWithText(str(R.string.paid)).fetchSemanticsNodes().isNotEmpty() }
 
         // Every tab renders

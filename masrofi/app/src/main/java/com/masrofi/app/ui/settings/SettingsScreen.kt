@@ -182,7 +182,7 @@ fun SettingsScreen(vm: MainViewModel, nav: NavController, onLanguageChanged: () 
         )
         Dlg.PIN_SET -> PinSetupDialog(onSave = { pin ->
             val salt = Pin.newSalt()
-            vm.updateSettings { it.copy(lockEnabled = true, pinSalt = salt, pinHash = Pin.hash(pin, salt)) }
+            vm.updateSettings { it.copy(lockEnabled = true, pinSalt = salt, pinHash = Pin.hash(pin, salt), pinLength = pin.length) }
         }, onDismiss = { dlg = Dlg.NONE })
         Dlg.PIN_DISABLE -> ConfirmDialog(
             stringResource(R.string.disable_lock_q), stringResource(R.string.disable_lock_text), stringResource(R.string.disable),

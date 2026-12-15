@@ -46,7 +46,7 @@ object BackupManager {
             }))
             put("bills", JSONArray(d.bills.map {
                 JSONObject().put("id", it.id).put("name", it.name).put("amount", it.amount).put("currency", it.currency)
-                    .put("categoryId", it.categoryId).put("dueDay", it.dueDay).put("active", it.active)
+                    .put("categoryId", it.categoryId).put("dueDay", it.dueDay).put("active", it.active).put("dueDate", it.dueDate ?: JSONObject.NULL)
             }))
             put("payments", JSONArray(d.payments.map {
                 JSONObject().put("id", it.id).put("billId", it.billId).put("cycleId", it.cycleId).put("expenseId", it.expenseId)
@@ -108,7 +108,7 @@ object BackupManager {
                     it.getLong("day"), it.optStr("receiptPath"), it.optLongOrNull("billId"), it.getLong("createdAt"))
             },
             bills = root.getJSONArray("bills").map {
-                Bill(it.getLong("id"), it.getString("name"), it.getDouble("amount"), it.getString("currency"), it.getLong("categoryId"), it.getInt("dueDay"), it.getBoolean("active"))
+                Bill(it.getLong("id"), it.getString("name"), it.getDouble("amount"), it.getString("currency"), it.getLong("categoryId"), it.getInt("dueDay"), it.getBoolean("active"), it.optLongOrNull("dueDate"))
             },
             payments = root.getJSONArray("payments").map {
                 BillPayment(it.getLong("id"), it.getLong("billId"), it.getLong("cycleId"), it.getLong("expenseId"))

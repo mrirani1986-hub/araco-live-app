@@ -80,8 +80,9 @@ fun LockScreen(activity: FragmentActivity, settings: AppSettings, onUnlocked: ()
         if (k == "⌫") { pin = pin.dropLast(1); return }
         if (pin.length >= 8) return
         pin += k
+        val target = settings.pinLength
         if (pin.length >= 4 && Pin.hash(pin, settings.pinSalt) == settings.pinHash) onUnlocked()
-        else if (pin.length == 8) { error = true; pin = "" }
+        else if (pin.length == 8 || (target > 0 && pin.length >= target)) { error = true; pin = "" }
     }
 
     Surface(Modifier.fillMaxSize()) {
@@ -96,7 +97,7 @@ fun LockScreen(activity: FragmentActivity, settings: AppSettings, onUnlocked: ()
             Text(stringResource(R.string.enter_pin), color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(20.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                repeat(maxOf(4, pin.length)) { i ->
+                repeat(maxOf(settings.pinLength.takeIf { it > 0 } ?: 4, pin.length)) { i ->
                     Box(
                         Modifier.size(16.dp).clip(CircleShape).background(
                             if (i < pin.length) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh

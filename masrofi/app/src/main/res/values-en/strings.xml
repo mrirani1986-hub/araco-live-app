@@ -85,7 +85,7 @@
     <string name="carry_over">Carry over leftover balance</string>
     <string name="start_cycle">Start cycle</string>
 
-    <string name="fixed_bills">Fixed monthly bills</string>
+    <string name="fixed_bills">Bills</string>
     <string name="add_bill">Add bill</string>
     <string name="edit_bill">Edit bill</string>
     <string name="bill_name">Bill name</string>
@@ -195,4 +195,15 @@
     <string name="csv_note">Note</string>
     <string name="csv_cycle">Cycle start</string>
     <string name="csv_expense">Expense</string>
+    <string name="bills_this_cycle">Bills this cycle</string>
+    <string name="upcoming_bills">Upcoming bills</string>
+    <string name="paid_earlier">Paid earlier</string>
+    <string name="next_cycle_bills">Next month\'s bills</string>
+    <string name="next_cycle_bills_sub">Monthly bills + one-time bills due next cycle</string>
+    <string name="due_date">Due date</string>
+    <string name="repeats_monthly">Repeats every month</string>
+    <string name="repeats_monthly_on">Every month on day %1$d</string>
+    <string name="one_time_hint">Only once, on the chosen date</string>
+    <string name="monthly">Monthly</string>
+    <string name="one_time">One-time</string>
 </resources>

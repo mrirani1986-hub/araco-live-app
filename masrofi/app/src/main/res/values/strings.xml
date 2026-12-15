@@ -86,7 +86,7 @@
     <string name="carry_over">ترحيل الرصيد المتبقي</string>
     <string name="start_cycle">ابدأ الدورة</string>
 
-    <string name="fixed_bills">الفواتير الشهرية الثابتة</string>
+    <string name="fixed_bills">الفواتير</string>
     <string name="add_bill">إضافة فاتورة</string>
     <string name="edit_bill">تعديل الفاتورة</string>
     <string name="bill_name">اسم الفاتورة</string>
@@ -196,4 +196,15 @@
     <string name="csv_note">ملاحظة</string>
     <string name="csv_cycle">بداية الدورة</string>
     <string name="csv_expense">مصروف</string>
+    <string name="bills_this_cycle">فواتير هذه الدورة</string>
+    <string name="upcoming_bills">فواتير قادمة</string>
+    <string name="paid_earlier">مدفوعة سابقاً</string>
+    <string name="next_cycle_bills">فواتير الشهر القادم</string>
+    <string name="next_cycle_bills_sub">الفواتير الشهرية + الفواتير المحددة للدورة القادمة</string>
+    <string name="due_date">تاريخ الاستحقاق</string>
+    <string name="repeats_monthly">تتكرر كل شهر</string>
+    <string name="repeats_monthly_on">كل شهر يوم %1$d</string>
+    <string name="one_time_hint">مرة واحدة فقط، في التاريخ المحدد</string>
+    <string name="monthly">شهرية</string>
+    <string name="one_time">مرة واحدة</string>
 </resources>

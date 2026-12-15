@@ -41,7 +41,7 @@ class BillReminderWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
         val today = CycleMath.today()
         val ctx = LocaleHelper.wrap(applicationContext)
         val lbp = ctx.getString(R.string.lbp_symbol)
-        snap.bills.filter { it.active && snap.paymentFor(it.id, range.cycle.id) == null }.forEach { bill ->
+        snap.bills.filter { it.active && snap.paymentOf(it, range.cycle.id) == null }.forEach { bill ->
             val due = snap.dueDate(bill, range).toEpochDay()
             val kind = when {
                 s.notifyOnDueDay && due == today -> "due"

@@ -98,4 +98,31 @@ class DomainTest {
         assertTrue(r[0].contains(126))
         assertFalse(r[0].contains(127))
     }
+
+    @Test fun oneTimeBills_nextMonthIsUpcomingNotDueNow() {
+        val today = CycleMath.today()
+        val cycle = Cycle(1, today - 3, today + 10)
+        val snap = Snapshot(
+            settings = AppSettings(onboarded = true, rate = 100_000.0, payday = LocalDate.ofEpochDay(today - 3).dayOfMonth),
+            categories = listOf(Category(1, "other", null, "📦", 0, 0)),
+            cycles = listOf(cycle), expenses = emptyList(),
+            incomes = listOf(Income(1, 1000.0, Currency.USD, IncomeType.SALARY, day = today - 3)),
+            bills = listOf(
+                Bill(1, "Internet", 30.0, Currency.USD, 1, 5),                          // monthly
+                Bill(2, "School", 200.0, Currency.USD, 1, 1, dueDate = today + 20),     // next month, one-time
+                Bill(3, "Car fix", 50.0, Currency.USD, 1, 1, dueDate = today - 1),      // overdue one-time
+            ),
+            payments = emptyList(),
+        )
+        val s = snap.summary(snap.current!!, today)
+        assertEquals(listOf(1L, 3L), s.unpaidBills.map { it.id })
+        assertEquals(80.0, s.unpaidTotal, 1e-9)
+        assertEquals(listOf(2L), snap.upcomingBills().map { it.id })
+        assertEquals(230.0, snap.nextCycleBillsTotal(), 1e-9)
+        assertEquals(LocalDate.ofEpochDay(today + 20), snap.dueDate(snap.bills[1], snap.current!!))
+        // Paying a one-time bill early settles it for good
+        val paid = snap.copy(payments = listOf(BillPayment(1, 2, 1, 99)))
+        assertEquals(emptyList<Bill>(), paid.upcomingBills())
+        assertEquals(30.0, paid.nextCycleBillsTotal(), 1e-9)
+    }
 }
