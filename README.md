@@ -4,6 +4,8 @@
 >
 > **TradeMate — personal AI trading assistant (PWA + Python backend)** lives in [`trademate/`](trademate/README.md).
 >
+> **الخزنة (Khazna) — Android cash-management app for the cashier** lives in [`khazna/`](khazna/README.md). Signed APK: `khazna/dist/Khazna.apk`.
+>
 > **Customers & delivery tickets (bons) — offline Windows desktop app** lives in [`bons-desktop/`](bons-desktop/README.md) (Python / PySide6 / SQLite, Arabic + English).
 
 Production-ready starter package for a fleet, fuel, diesel tank, fuel bon, maintenance, and role-based operations web app.
