@@ -64,6 +64,8 @@ private val tabs = listOf(
 object Routes {
     fun expense(id: Long = 0) = "expense?id=$id"
     const val CATEGORIES = "categories"
+    const val RECURRING_INCOME = "recurring_income"
+    const val GOALS = "goals"
 }
 
 @Composable
@@ -128,6 +130,8 @@ private fun MainNav(vm: MainViewModel, activity: MainActivity) {
             composable("history") { HistoryScreen(vm, nav) }
             composable("settings") { SettingsScreen(vm, nav, onLanguageChanged = { activity.recreate() }) }
             composable(Routes.CATEGORIES) { CategoriesScreen(vm, nav) }
+            composable(Routes.RECURRING_INCOME) { com.masrofi.app.ui.plans.RecurringIncomeScreen(vm, nav) }
+            composable(Routes.GOALS) { com.masrofi.app.ui.plans.GoalsScreen(vm, nav) }
             composable(
                 "expense?id={id}",
                 arguments = listOf(navArgument("id") { type = NavType.LongType; defaultValue = 0L }),

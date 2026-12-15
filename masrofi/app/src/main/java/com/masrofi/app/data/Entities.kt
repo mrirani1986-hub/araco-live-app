@@ -51,6 +51,50 @@ data class Income(
     val note: String = "",
     val day: Long,
     val createdAt: Long = System.currentTimeMillis(),
+    /** Set when this entry was received from a [RecurringIncome]. */
+    @ColumnInfo(defaultValue = "NULL") val recurringId: Long? = null,
+)
+
+/** Income that comes every month on [dayOfMonth] (rent received, side job, allowance...). */
+@Entity(tableName = "recurring_incomes")
+data class RecurringIncome(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val amount: Double,
+    val currency: String,
+    val dayOfMonth: Int,
+    /** Add it to the balance automatically on its day; otherwise wait for "received". */
+    val autoAdd: Boolean = true,
+    val active: Boolean = true,
+    /** Last cycle it was auto-added to, so deleting that entry doesn't make it come back. */
+    val lastCycleId: Long? = null,
+)
+
+@Entity(tableName = "savings_goals")
+data class SavingsGoal(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val emoji: String = "🎯",
+    val target: Double,
+    val currency: String,
+    /** Optional epoch day to reach the target by. */
+    val deadline: Long? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+/** Money moved into (positive) or out of (negative) a goal. Deposits are set aside from the cycle's balance. */
+@Entity(
+    tableName = "savings_deposits",
+    indices = [Index("goalId"), Index("day")],
+    foreignKeys = [ForeignKey(entity = SavingsGoal::class, parentColumns = ["id"], childColumns = ["goalId"], onDelete = ForeignKey.CASCADE)],
+)
+data class SavingsDeposit(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val goalId: Long,
+    val amount: Double,
+    val currency: String,
+    val day: Long,
+    val createdAt: Long = System.currentTimeMillis(),
 )
 
 @Entity(tableName = "expenses", indices = [Index("day"), Index("categoryId"), Index("billId")])

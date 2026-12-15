@@ -59,6 +59,17 @@ object CsvExporter {
                 plain(s.convert(i.amount, i.currency, Currency.LBP), Currency.LBP), i.note, cycleLabel(i.day),
             ))
         }
+        val deps = if (range == null) snap.deposits else snap.depositsIn(range)
+        val goalById = snap.goals.associateBy { it.id }
+        deps.forEach { d ->
+            rows += Row(d.day, d.createdAt, listOf(
+                LocalDate.ofEpochDay(d.day).toString(),
+                ctx.getString(if (d.amount >= 0) R.string.csv_saving else R.string.csv_saving_withdraw),
+                goalById[d.goalId]?.name ?: "", plain(d.amount, d.currency), d.currency,
+                plain(s.convert(d.amount, d.currency, Currency.USD), Currency.USD),
+                plain(s.convert(d.amount, d.currency, Currency.LBP), Currency.LBP), "", cycleLabel(d.day),
+            ))
+        }
         rows.sortedWith(compareBy<Row> { it.day }.thenBy { it.created }).forEach { r ->
             sb.append(r.cols.joinToString(",") { esc(it) }).append("\r\n")
         }

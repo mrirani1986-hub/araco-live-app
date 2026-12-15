@@ -16,6 +16,9 @@ import com.masrofi.app.data.Cycle
 import com.masrofi.app.data.CsvExporter
 import com.masrofi.app.data.Expense
 import com.masrofi.app.data.Income
+import com.masrofi.app.data.RecurringIncome
+import com.masrofi.app.data.SavingsDeposit
+import com.masrofi.app.data.SavingsGoal
 import com.masrofi.app.domain.CycleRange
 import com.masrofi.app.notify.BillReminderWorker
 import com.masrofi.app.util.Files
@@ -76,6 +79,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Undo a bill payment: removes the generated expense (and with it the paid mark). */
     fun unpayBill(expenseId: Long) = viewModelScope.launch {
         repo.expense(expenseId)?.let { repo.deleteExpense(it) }
+    }
+
+    // Recurring income
+    fun saveRecurring(ri: RecurringIncome) = viewModelScope.launch { repo.saveRecurringIncome(ri) }
+    fun deleteRecurring(ri: RecurringIncome) = viewModelScope.launch { repo.deleteRecurringIncome(ri) }
+    fun receiveRecurring(ri: RecurringIncome, msg: String) = viewModelScope.launch {
+        repo.receiveRecurring(ri)
+        snackbar.showSnackbar(msg, duration = SnackbarDuration.Short)
+    }
+
+    // Savings goals
+    fun saveGoal(g: SavingsGoal) = viewModelScope.launch { repo.saveGoal(g) }
+
+    fun deleteGoal(g: SavingsGoal, msg: String, undo: String) = viewModelScope.launch {
+        val deps = repo.deleteGoal(g)
+        val r = snackbar.showSnackbar(msg, undo, duration = SnackbarDuration.Long)
+        if (r == SnackbarResult.ActionPerformed) repo.restoreGoal(g, deps)
+    }
+
+    /** [amount] > 0 deposits into the goal, < 0 withdraws back to the balance. */
+    fun moveToGoal(g: SavingsGoal, amount: Double, currency: String, msg: String, undo: String) = viewModelScope.launch {
+        val d = SavingsDeposit(goalId = g.id, amount = amount, currency = currency, day = com.masrofi.app.domain.CycleMath.today())
+        val id = repo.saveDeposit(d)
+        val r = snackbar.showSnackbar(msg, undo, duration = SnackbarDuration.Long)
+        if (r == SnackbarResult.ActionPerformed) repo.deleteDeposit(d.copy(id = id))
     }
 
     fun saveCategory(c: Category) = viewModelScope.launch { repo.saveCategory(c) }

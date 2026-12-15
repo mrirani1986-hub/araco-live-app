@@ -39,6 +39,20 @@ object BackupManager {
             put("incomes", JSONArray(d.incomes.map {
                 JSONObject().put("id", it.id).put("amount", it.amount).put("currency", it.currency).put("type", it.type)
                     .put("note", it.note).put("day", it.day).put("createdAt", it.createdAt)
+                    .put("recurringId", it.recurringId ?: JSONObject.NULL)
+            }))
+            put("recurringIncomes", JSONArray(d.recurringIncomes.map {
+                JSONObject().put("id", it.id).put("name", it.name).put("amount", it.amount).put("currency", it.currency)
+                    .put("dayOfMonth", it.dayOfMonth).put("autoAdd", it.autoAdd).put("active", it.active)
+                    .put("lastCycleId", it.lastCycleId ?: JSONObject.NULL)
+            }))
+            put("goals", JSONArray(d.goals.map {
+                JSONObject().put("id", it.id).put("name", it.name).put("emoji", it.emoji).put("target", it.target)
+                    .put("currency", it.currency).put("deadline", it.deadline ?: JSONObject.NULL).put("createdAt", it.createdAt)
+            }))
+            put("deposits", JSONArray(d.deposits.map {
+                JSONObject().put("id", it.id).put("goalId", it.goalId).put("amount", it.amount).put("currency", it.currency)
+                    .put("day", it.day).put("createdAt", it.createdAt)
             }))
             put("expenses", JSONArray(d.expenses.map {
                 JSONObject().put("id", it.id).put("amount", it.amount).put("currency", it.currency).put("categoryId", it.categoryId)
@@ -72,6 +86,8 @@ object BackupManager {
     private fun JSONObject.optLongOrNull(k: String): Long? = if (!has(k) || isNull(k)) null else getLong(k)
 
     private fun <T> JSONArray.map(f: (JSONObject) -> T): List<T> = (0 until length()).map { f(getJSONObject(it)) }
+    /** Arrays added in later versions are missing from older backups. */
+    private fun <T> JSONObject.list(k: String, f: (JSONObject) -> T): List<T> = optJSONArray(k)?.map(f) ?: emptyList()
 
     /** Restores the backup, replacing all current data. Throws on an invalid file. */
     suspend fun restore(ctx: Context, repo: Repository, src: Uri) {
@@ -103,7 +119,7 @@ object BackupManager {
             },
             cycles = root.getJSONArray("cycles").map { Cycle(it.getLong("id"), it.getLong("startDay"), it.getLong("plannedEndDay")) },
             incomes = root.getJSONArray("incomes").map {
-                Income(it.getLong("id"), it.getDouble("amount"), it.getString("currency"), it.getString("type"), it.optString("note"), it.getLong("day"), it.getLong("createdAt"))
+                Income(it.getLong("id"), it.getDouble("amount"), it.getString("currency"), it.getString("type"), it.optString("note"), it.getLong("day"), it.getLong("createdAt"), it.optLongOrNull("recurringId"))
             },
             expenses = root.getJSONArray("expenses").map {
                 Expense(it.getLong("id"), it.getDouble("amount"), it.getString("currency"), it.getLong("categoryId"), it.optString("note"),
@@ -114,6 +130,17 @@ object BackupManager {
             },
             payments = root.getJSONArray("payments").map {
                 BillPayment(it.getLong("id"), it.getLong("billId"), it.getLong("cycleId"), it.getLong("expenseId"))
+            },
+            recurringIncomes = root.list("recurringIncomes") {
+                RecurringIncome(it.getLong("id"), it.getString("name"), it.getDouble("amount"), it.getString("currency"), it.getInt("dayOfMonth"),
+                    it.optBoolean("autoAdd", true), it.optBoolean("active", true), it.optLongOrNull("lastCycleId"))
+            },
+            goals = root.list("goals") {
+                SavingsGoal(it.getLong("id"), it.getString("name"), it.optString("emoji", "🎯"), it.getDouble("target"), it.getString("currency"),
+                    it.optLongOrNull("deadline"), it.getLong("createdAt"))
+            },
+            deposits = root.list("deposits") {
+                SavingsDeposit(it.getLong("id"), it.getLong("goalId"), it.getDouble("amount"), it.getString("currency"), it.getLong("day"), it.getLong("createdAt"))
             },
         )
         repo.replaceAll(data)

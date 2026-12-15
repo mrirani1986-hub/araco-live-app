@@ -9,6 +9,9 @@ import com.masrofi.app.data.Cycle
 import com.masrofi.app.data.Expense
 import com.masrofi.app.data.Income
 import com.masrofi.app.data.IncomeType
+import com.masrofi.app.data.RecurringIncome
+import com.masrofi.app.data.SavingsDeposit
+import com.masrofi.app.data.SavingsGoal
 import com.masrofi.app.domain.CycleMath
 import com.masrofi.app.domain.Snapshot
 import com.masrofi.app.util.Fmt
@@ -148,5 +151,64 @@ class DomainTest {
         assertEquals(50.0, b[0].limit, 1e-9)
         assertEquals(-10.0, b[0].left, 1e-9)
         assertEquals(0.25, b[1].fraction, 1e-9)
+    }
+
+    @Test fun savings_reduceBalanceButNotSpending() {
+        val today = CycleMath.today()
+        val settings = AppSettings(onboarded = true, rate = 100_000.0, mainCurrency = Currency.USD)
+        val goal = SavingsGoal(1, "Car", target = 1000.0, currency = Currency.USD, deadline = today + 300)
+        val snap = Snapshot(
+            settings = settings, categories = emptyList(), cycles = listOf(Cycle(9, today - 60, today - 31), Cycle(1, today - 3, today + 6)),
+            expenses = listOf(Expense(1, 50.0, Currency.USD, 1, day = today)),
+            incomes = listOf(Income(1, 1000.0, Currency.USD, IncomeType.SALARY, day = today - 3)),
+            bills = emptyList(), payments = emptyList(), goals = listOf(goal),
+            deposits = listOf(
+                SavingsDeposit(1, 1, 200.0, Currency.USD, today - 1),
+                SavingsDeposit(2, 1, 5_000_000.0, Currency.LBP, today), // $50
+                SavingsDeposit(3, 1, -100.0, Currency.USD, today),      // withdrawal
+                SavingsDeposit(4, 1, 400.0, Currency.USD, today - 40),  // an earlier cycle
+            ),
+        )
+        val sum = snap.summary(snap.current!!)
+        assertEquals(150.0, sum.saved, 0.001)
+        assertEquals(1000.0 - 50 - 150, sum.remaining, 0.001)
+        assertEquals(50.0, sum.spent, 0.001)
+        assertEquals(0.05, sum.usedFraction, 0.0001)
+
+        val g = snap.goalStatuses(today).single()
+        assertEquals(550.0, g.saved, 0.001)
+        assertEquals(450.0, g.left, 0.001)
+        assertEquals(0.55, g.fraction, 0.0001)
+        // 301 days ≈ 9.9 months -> 10 months -> $45 a month
+        assertEquals(45.0, g.suggestedPerMonth!!, 0.001)
+        assertFalse(g.reached)
+        assertFalse(g.overdue)
+        val done = snap.copy(goals = listOf(goal.copy(target = 500.0, deadline = today - 1))).goalStatuses(today).single()
+        assertTrue(done.reached)
+        assertFalse(done.overdue)
+        assertEquals(null, done.suggestedPerMonth)
+    }
+
+    @Test fun recurringIncome_expectedUntilReceived() {
+        val today = CycleMath.today()
+        val settings = AppSettings(onboarded = true, rate = 100_000.0, mainCurrency = Currency.USD)
+        val start = LocalDate.ofEpochDay(today).withDayOfMonth(1).toEpochDay()
+        val rent = RecurringIncome(1, "Shop rent", 300.0, Currency.USD, dayOfMonth = 10)
+        val tips = RecurringIncome(2, "Tutoring", 10_000_000.0, Currency.LBP, dayOfMonth = 20)
+        val paused = RecurringIncome(3, "Old", 50.0, Currency.USD, dayOfMonth = 5, active = false)
+        val base = Snapshot(
+            settings = settings, categories = emptyList(), cycles = listOf(Cycle(1, start, start + 27)),
+            expenses = emptyList(), incomes = emptyList(), bills = emptyList(), payments = emptyList(),
+            recurringIncomes = listOf(rent, tips, paused),
+        )
+        assertEquals(listOf(rent, tips), base.pendingRecurring())
+        assertEquals(400.0, base.summary(base.current!!, today).expectedIncome, 0.001)
+        assertEquals(0.0, base.summary(base.current!!, today).income, 0.001)
+        assertEquals(LocalDate.ofEpochDay(start).withDayOfMonth(10), base.expectedDate(rent, base.current!!))
+
+        val got = base.copy(incomes = listOf(Income(9, 300.0, Currency.USD, IncomeType.EXTRA, "Shop rent", start + 9, recurringId = 1)))
+        assertEquals(listOf(tips), got.pendingRecurring())
+        assertEquals(100.0, got.summary(got.current!!, today).expectedIncome, 0.001)
+        assertEquals(300.0, got.summary(got.current!!, today).income, 0.001)
     }
 }

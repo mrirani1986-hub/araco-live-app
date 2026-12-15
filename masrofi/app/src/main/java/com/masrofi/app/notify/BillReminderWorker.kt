@@ -31,6 +31,7 @@ class BillReminderWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
 
     override suspend fun doWork(): Result {
         val app = applicationContext as MasrofiApp
+        runCatching { app.repo.applyRecurringIncomes() }
         val snap = app.repo.snapshot.filterNotNull().first()
         val s = snap.settings
         if (!s.onboarded || !s.notificationsEnabled) return Result.success()

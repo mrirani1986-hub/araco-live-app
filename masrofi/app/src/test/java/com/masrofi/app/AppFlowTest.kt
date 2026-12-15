@@ -119,6 +119,9 @@ class AppFlowTest {
 }
 
 class TestApp : MasrofiApp() {
+    // Robolectric keeps SQLite files/connections between tests in one JVM: use a new database each time.
+    override fun databaseName() = "test-${System.nanoTime()}.db"
+
     override fun onCreate() {
         // LocaleHelper sets the JVM default locale; reset it so one test's language can't leak into the next.
         java.util.Locale.setDefault(java.util.Locale.US)

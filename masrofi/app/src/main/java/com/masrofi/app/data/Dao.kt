@@ -115,7 +115,63 @@ interface MasrofiDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPayments(p: List<BillPayment>)
 
+    // Recurring income
+    @Query("SELECT * FROM recurring_incomes ORDER BY dayOfMonth, id")
+    fun recurringIncomes(): Flow<List<RecurringIncome>>
+
+    @Query("SELECT * FROM recurring_incomes ORDER BY dayOfMonth, id")
+    suspend fun recurringIncomesNow(): List<RecurringIncome>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertRecurringIncome(r: RecurringIncome): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRecurringIncomes(r: List<RecurringIncome>)
+
+    @Delete
+    suspend fun deleteRecurringIncome(r: RecurringIncome)
+
+    @Query("UPDATE incomes SET recurringId = NULL WHERE recurringId = :id")
+    suspend fun detachRecurringIncome(id: Long)
+
+    // Savings
+    @Query("SELECT * FROM savings_goals ORDER BY createdAt, id")
+    fun goals(): Flow<List<SavingsGoal>>
+
+    @Query("SELECT * FROM savings_goals ORDER BY createdAt, id")
+    suspend fun goalsNow(): List<SavingsGoal>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertGoal(g: SavingsGoal): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertGoals(g: List<SavingsGoal>)
+
+    @Delete
+    suspend fun deleteGoal(g: SavingsGoal)
+
+    @Query("SELECT * FROM savings_deposits ORDER BY day DESC, createdAt DESC")
+    fun deposits(): Flow<List<SavingsDeposit>>
+
+    @Query("SELECT * FROM savings_deposits ORDER BY day DESC, createdAt DESC")
+    suspend fun depositsNow(): List<SavingsDeposit>
+
+    @Query("SELECT * FROM savings_deposits WHERE goalId = :goalId")
+    suspend fun depositsOf(goalId: Long): List<SavingsDeposit>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertDeposit(d: SavingsDeposit): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDeposits(d: List<SavingsDeposit>)
+
+    @Delete
+    suspend fun deleteDeposit(d: SavingsDeposit)
+
     // Wipe (restore)
+    @Query("DELETE FROM savings_deposits") suspend fun clearDeposits()
+    @Query("DELETE FROM savings_goals") suspend fun clearGoals()
+    @Query("DELETE FROM recurring_incomes") suspend fun clearRecurringIncomes()
     @Query("DELETE FROM bill_payments") suspend fun clearPayments()
     @Query("DELETE FROM expenses") suspend fun clearExpenses()
     @Query("DELETE FROM incomes") suspend fun clearIncomes()

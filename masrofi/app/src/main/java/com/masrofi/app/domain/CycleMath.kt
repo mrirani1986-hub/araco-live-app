@@ -63,4 +63,13 @@ object CycleMath {
             )
         }
     }
+
+    /** First date with day-of-month [dom] (clamped to month length) on or after [startDay]. */
+    fun dayInCycle(dom: Int, startDay: Long): LocalDate {
+        val start = LocalDate.ofEpochDay(startDay)
+        val inStartMonth = paydayIn(start.year, start.monthValue, dom)
+        if (!inStartMonth.isBefore(start)) return inStartMonth
+        val n = start.plusMonths(1)
+        return paydayIn(n.year, n.monthValue, dom)
+    }
 }

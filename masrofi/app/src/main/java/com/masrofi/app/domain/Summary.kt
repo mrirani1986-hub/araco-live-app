@@ -7,6 +7,9 @@ import com.masrofi.app.data.Category
 import com.masrofi.app.data.Cycle
 import com.masrofi.app.data.Expense
 import com.masrofi.app.data.Income
+import com.masrofi.app.data.RecurringIncome
+import com.masrofi.app.data.SavingsDeposit
+import com.masrofi.app.data.SavingsGoal
 import java.time.LocalDate
 
 /** Everything the UI needs, loaded once and recomputed when any table changes. */
@@ -18,6 +21,9 @@ data class Snapshot(
     val incomes: List<Income>,
     val bills: List<Bill>,
     val payments: List<BillPayment>,
+    val recurringIncomes: List<RecurringIncome> = emptyList(),
+    val goals: List<SavingsGoal> = emptyList(),
+    val deposits: List<SavingsDeposit> = emptyList(),
 ) {
     val ranges: List<CycleRange> = CycleMath.ranges(cycles)
     val current: CycleRange? get() = ranges.lastOrNull()
@@ -27,6 +33,27 @@ data class Snapshot(
     fun rangeOf(cycleId: Long): CycleRange? = ranges.firstOrNull { it.cycle.id == cycleId }
     fun expensesIn(r: CycleRange) = expenses.filter { r.contains(it.day) }
     fun incomesIn(r: CycleRange) = incomes.filter { r.contains(it.day) }
+    fun depositsIn(r: CycleRange) = deposits.filter { r.contains(it.day) }
+
+    /** Entry that received [ri] in cycle [r], if any. */
+    fun receivedIn(ri: RecurringIncome, r: CycleRange): Income? = incomes.firstOrNull { it.recurringId == ri.id && r.contains(it.day) }
+
+    /** Recurring income still expected in the current cycle. */
+    fun pendingRecurring(): List<RecurringIncome> {
+        val r = current ?: return emptyList()
+        return recurringIncomes.filter { it.active && receivedIn(it, r) == null }
+    }
+
+    fun goalStatuses(today: Long = CycleMath.today()): List<GoalStatus> = goals.map { g ->
+        val saved = deposits.filter { it.goalId == g.id }.sumOf { settings.convert(it.amount, it.currency, g.currency) }
+        val left = (g.target - saved).coerceAtLeast(0.0)
+        // Suggested deposit per month to hit the deadline.
+        val perMonth = g.deadline?.takeIf { left > 0 }?.let { d ->
+            val months = Math.ceil((d - today + 1).coerceAtLeast(1) / 30.44).coerceAtLeast(1.0)
+            left / months
+        }
+        GoalStatus(g, saved, left, perMonth, overdue = g.deadline != null && g.deadline < today && left > 0)
+    }
 
     fun paymentFor(billId: Long, cycleId: Long) = payments.firstOrNull { it.billId == billId && it.cycleId == cycleId }
 
@@ -58,12 +85,11 @@ data class Snapshot(
     /** Due date of [bill] inside cycle [r] (first matching day of month on/after the start). */
     fun dueDate(bill: Bill, r: CycleRange): LocalDate {
         bill.dueDate?.let { return LocalDate.ofEpochDay(it) }
-        val start = LocalDate.ofEpochDay(r.cycle.startDay)
-        val inStartMonth = CycleMath.paydayIn(start.year, start.monthValue, bill.dueDay)
-        if (!inStartMonth.isBefore(start)) return inStartMonth
-        val n = start.plusMonths(1)
-        return CycleMath.paydayIn(n.year, n.monthValue, bill.dueDay)
+        return CycleMath.dayInCycle(bill.dueDay, r.cycle.startDay)
     }
+
+    /** Day [ri] is expected in cycle [r]. */
+    fun expectedDate(ri: RecurringIncome, r: CycleRange): LocalDate = CycleMath.dayInCycle(ri.dayOfMonth, r.cycle.startDay)
 
     fun summary(r: CycleRange, today: Long = CycleMath.today()): CycleSummary {
         val s = settings
@@ -71,7 +97,9 @@ data class Snapshot(
         val inc = incomesIn(r)
         val income = inc.sumOf { s.toMain(it.amount, it.currency) }
         val spent = exp.sumOf { s.toMain(it.amount, it.currency) }
-        val remaining = income - spent
+        // Money moved to savings goals is set aside: it leaves the balance but isn't "spending".
+        val saved = depositsIn(r).sumOf { s.toMain(it.amount, it.currency) }
+        val remaining = income - spent - saved
         val unpaid = if (r.isCurrent) billsDueIn(r).filter { paymentOf(it, r.cycle.id) == null } else emptyList()
         val unpaidTotal = unpaid.sumOf { s.toMain(it.amount, it.currency) }
         val afterBills = remaining - unpaidTotal
@@ -87,7 +115,8 @@ data class Snapshot(
             .toList().sortedByDescending { it.second }
         val byDay = exp.groupBy { it.day }.mapValues { (_, v) -> v.sumOf { s.toMain(it.amount, it.currency) } }
         return CycleSummary(
-            range = r, income = income, spent = spent, remaining = remaining,
+            range = r, income = income, spent = spent, remaining = remaining, saved = saved,
+            expectedIncome = if (r.isCurrent) pendingRecurring().sumOf { s.toMain(it.amount, it.currency) } else 0.0,
             unpaidBills = unpaid, unpaidTotal = unpaidTotal, afterBills = afterBills,
             daysLeft = daysLeft, dailyAllowance = allowance, todaySpent = todaySpent,
             todayDiscretionary = todayDiscretionary,
@@ -106,11 +135,21 @@ data class BudgetStatus(val category: Category, val spent: Double, val limit: Do
     val left: Double get() = limit - spent
 }
 
+/** Progress of a savings goal, amounts in the goal's own currency. */
+data class GoalStatus(val goal: SavingsGoal, val saved: Double, val left: Double, val suggestedPerMonth: Double?, val overdue: Boolean) {
+    val fraction: Double get() = if (goal.target > 0) saved / goal.target else 0.0
+    val reached: Boolean get() = goal.target > 0 && saved >= goal.target - 0.005
+}
+
 data class CycleSummary(
     val range: CycleRange,
     val income: Double,
     val spent: Double,
     val remaining: Double,
+    /** Net moved into savings goals during the cycle (main currency). */
+    val saved: Double = 0.0,
+    /** Recurring income not yet received this cycle (main currency, not part of the balance). */
+    val expectedIncome: Double = 0.0,
     val unpaidBills: List<Bill>,
     val unpaidTotal: Double,
     val afterBills: Double,

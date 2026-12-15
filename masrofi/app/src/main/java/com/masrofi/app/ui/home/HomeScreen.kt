@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Warning
@@ -65,6 +66,8 @@ import com.masrofi.app.ui.reports.HBar
 import com.masrofi.app.domain.BudgetStatus
 import com.masrofi.app.ui.theme.Orange
 import com.masrofi.app.ui.theme.Red
+import com.masrofi.app.ui.theme.positiveColor
+import com.masrofi.app.ui.plans.GoalProgress
 import com.masrofi.app.util.Fmt
 
 @Composable
@@ -171,6 +174,11 @@ fun HomeScreen(vm: MainViewModel, nav: NavController) {
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.fillMaxWidth(),
                         )
+                        if (sum.saved != 0.0) Text(
+                            stringResource(R.string.saved_this_cycle, money(sum.saved, settings.mainCurrency)),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }
@@ -213,6 +221,34 @@ fun HomeScreen(vm: MainViewModel, nav: NavController) {
                             )
                         }
                         Text(money(sum.unpaidTotal, settings.mainCurrency), fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            // Recurring income still expected this cycle
+            val pending = s.pendingRecurring()
+            if (pending.isNotEmpty()) item {
+                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clickable { nav.navigate(Routes.RECURRING_INCOME) }) {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Autorenew, null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.expected_income), fontWeight = FontWeight.SemiBold)
+                            Text(
+                                stringResource(R.string.expected_income_sub, pending.size),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text("+" + money(sum.expectedIncome, settings.mainCurrency), fontWeight = FontWeight.Bold, color = positiveColor())
+                    }
+                }
+            }
+            // Savings goals
+            val goals = s.goalStatuses()
+            if (goals.isNotEmpty()) item {
+                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clickable { nav.navigate(Routes.GOALS) }) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(stringResource(R.string.savings_goals), fontWeight = FontWeight.SemiBold)
+                        goals.sortedBy { it.reached }.take(3).forEach { g -> GoalProgress(g, lang) }
                     }
                 }
             }

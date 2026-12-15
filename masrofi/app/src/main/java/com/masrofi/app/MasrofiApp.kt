@@ -24,10 +24,11 @@ open class MasrofiApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        val db = AppDatabase.build(this)
+        val db = AppDatabase.build(this, databaseName())
         repo = Repository(db, SettingsStore(this), appScope)
         createChannel()
         BillReminderWorker.schedule(this, repo.settings.current)
+        applyRecurringIncomes()
         // Keep the home-screen widget in sync with every change (debounced).
         appScope.launch {
             repo.snapshot.filterNotNull().collectLatest { snap ->
@@ -36,6 +37,12 @@ open class MasrofiApp : Application() {
             }
         }
     }
+
+    /** Overridden in tests so every test gets a fresh database. */
+    protected open fun databaseName(): String = AppDatabase.NAME
+
+    /** Adds recurring income whose day has come (on start, when the app returns, and from the daily worker). */
+    fun applyRecurringIncomes() = appScope.launch { runCatching { repo.applyRecurringIncomes() } }
 
     private fun createChannel() {
         val ctx = LocaleHelper.wrap(this)

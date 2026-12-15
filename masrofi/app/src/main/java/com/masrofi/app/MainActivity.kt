@@ -29,6 +29,7 @@ class MainActivity : FragmentActivity() {
         }
 
         override fun onStart(owner: LifecycleOwner) {
+            (application as MasrofiApp).applyRecurringIncomes()
             val s = (application as MasrofiApp).repo.settings.current
             // Short trips to the camera, gallery or share sheet don't re-lock the app.
             if (s.lockEnabled && stoppedAt > 0 && SystemClock.elapsedRealtime() - stoppedAt > LOCK_AFTER_MS) locked.value = true

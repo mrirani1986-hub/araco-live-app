@@ -188,7 +188,7 @@ fun IncomeRow(i: Income, settings: AppSettings, lang: String, onClick: () -> Uni
         Box(
             Modifier.size(40.dp).clip(CircleShape).background(positiveColor().copy(alpha = 0.2f)),
             contentAlignment = Alignment.Center,
-        ) { Text(if (i.type == IncomeType.SALARY) "💵" else if (i.type == IncomeType.CARRY) "↪️" else "➕", fontSize = 20.sp) }
+        ) { Text(if (i.type == IncomeType.SALARY) "💵" else if (i.type == IncomeType.CARRY) "↪️" else if (i.recurringId != null) "🔁" else "➕", fontSize = 20.sp) }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(incomeTypeLabel(i.type), fontWeight = FontWeight.SemiBold)
