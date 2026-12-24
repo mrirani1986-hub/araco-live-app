@@ -238,6 +238,43 @@ Good to know:
 - After an alert fires it moves to **Triggered**. Tap **Re-arm** to watch it again.
 - Alerts only notify you. They never open or close trades.
 
+### Let Claude add price alerts from outside the app (optional, 7.4)
+Claude (or any script you trust) can add a **price alert** like "XAU/USD above 3725"
+with a secret key. It appears in the Alerts tab on the PC and the phone with its number
+and time, marked *from Claude (external)*, and notifies you like any other alert.
+
+1. On the PC, in the `backend` folder: `python -m app.cli external-key`
+   It prints a key starting with `tmx_` **once**. Give it to Claude. Running the command
+   again makes a new key and the old one stops working.
+2. Claude sends:
+   ```
+   POST <address>/api/external/alerts
+   Authorization: Bearer tmx_...
+   x-trademate: 1
+   Content-Type: application/json
+
+   {"text": "XAU/USD above 3725"}
+   ```
+   or `{"symbol": "XAU/USD", "op": "below", "level": 3610, "note": "optional"}`.
+   The answer has the alert's `id`, `created_at` and `description`.
+3. To switch it off: `python -m app.cli external-key-off`
+
+What the key can do: **only add price alerts**. It can't log in, read your chats,
+account or other alerts, delete anything or trade. Wrong keys are counted: after 10 in
+15 minutes every external call is refused for a while. At most 30 external alerts per hour.
+Every call is in the audit log.
+
+**Where Claude can reach it from**
+- *Claude running on this PC* (Claude Code / Desktop): use `http://127.0.0.1:8000`.
+- *A device on your Tailscale network*: your `https://....ts.net` address.
+- *Claude in the cloud* can't see your Tailscale network. If you need that, publish
+  **only this one address** with Tailscale Funnel on a separate port:
+  ```powershell
+  tailscale funnel --bg --https=8443 --set-path=/api/external http://127.0.0.1:8000/api/external
+  ```
+  then check with `tailscale funnel status` that only `/api/external` is listed on 8443.
+  Never run `tailscale funnel 8000`: that would put the whole app on the internet.
+
 ## 10. Telegram backup (optional)
 
 If a push notification can't be delivered (for example, you turned notifications off),
@@ -422,6 +459,7 @@ re-runs it on a recommended backup model. This is the "fallback" setting in
 - [ ] Windows is updated and has a password; the PC is not shared.
 - [ ] Keep `ALLOW_REAL_TRADING=false` and use your **demo** account until you've tested trading for weeks. The Account tab shows a red **REAL** badge if MT5 is logged into a live account.
 - [ ] Settings → *Audit log* lists every tool the AI used. Check it now and then.
+- [ ] If you made an external alert key, keep it secret like a password. Lost or shared it? Run `python -m app.cli external-key` (new key) or `external-key-off`.
 
 ---
 
@@ -477,6 +515,7 @@ trademate/
 │   │   ├── indicators.py      RSI, MACD, EMA, ATR, support/resistance (pandas)
 │   │   ├── risk.py            position-size calculator
 │   │   ├── alerts.py          alert conditions + background checker (Phase 2)
+│   │   ├── external.py        key-protected endpoint: add price alerts from outside (7.4)
 │   │   ├── journal.py         trade journal: R, P&L and statistics (Phase 3)
 │   │   ├── review.py          weekly AI review + Sunday scheduler
 │   │   ├── risk_monitor.py    account snapshot, risk warnings, background watcher (Phase 4)
@@ -484,7 +523,7 @@ trademate/
 │   │   ├── notifier.py        sends notifications: Web Push, then Telegram
 │   │   ├── webpush.py         Web Push encryption (RFC 8291) + VAPID signing
 │   │   ├── telegram.py        Telegram bot messages
-│   │   ├── cli.py             set-password, encrypt-env, check
+│   │   ├── cli.py             set-password, encrypt-env, check, external-key(-off)
 │   │   ├── market/            data sources: mock.py (fake), mt5.py (MetaTrader 5, read-only),
 │   │   │                      trader.py (the ONLY file that sends orders)
 │   │   └── agent/             prompts.py (rules), tools.py (what the AI can call), loop.py
