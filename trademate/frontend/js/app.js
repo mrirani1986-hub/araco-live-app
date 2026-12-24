@@ -31,7 +31,7 @@
 
   // ---------- version check ----------
   // The PC was updated while this page stayed open? Reload once to get the new app.
-  const APP_VERSION = "7.3";   // keep equal to VERSION in backend/app/__init__.py
+  const APP_VERSION = "7.4";   // keep equal to VERSION in backend/app/__init__.py
   function checkServerVersion(v) {
     if (!v || v === APP_VERSION || state.busy) return;
     let last = null;
@@ -862,7 +862,7 @@
       : (a.last_error ? `<span class="error">${t("error_label")}: ${esc(a.last_error)}</span>`
                       : (a.last_detail ? `${t("now_value")}: ${esc(a.last_detail)}` : ""));
     li.innerHTML = `<div class="ai">
-        <div class="ad" dir="auto"><span class="anum">#${esc(String(a.id))}</span> ${esc(state.lang === "ar" ? a.description_ar : a.description)}${a.created_by === "agent" ? ` <span class="badge ok">${t("by_ai")}</span>` : ""}</div>
+        <div class="ad" dir="auto"><span class="anum">#${esc(String(a.id))}</span> ${esc(state.lang === "ar" ? a.description_ar : a.description)}${a.created_by === "agent" ? ` <span class="badge ok">${t("by_ai")}</span>` : ""}${a.created_by === "external" ? ` <span class="badge ok">${t("by_external")}</span>` : ""}</div>
         ${a.note ? `<div class="an" dir="auto">📝 ${esc(a.note)}</div>` : ""}
         <div class="as">🕒 ${t("set_at")} ${esc(localTime(a.created_at))}</div>
         <div class="as">${sub}</div></div>

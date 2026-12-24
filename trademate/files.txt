@@ -14,6 +14,7 @@ backend/app/config.py
 backend/app/costs.py
 backend/app/db.py
 backend/app/execution.py
+backend/app/external.py
 backend/app/indicators.py
 backend/app/journal.py
 backend/app/main.py
@@ -42,6 +43,7 @@ backend/tests/test_agent.py
 backend/tests/test_alerts.py
 backend/tests/test_api.py
 backend/tests/test_execution.py
+backend/tests/test_external.py
 backend/tests/test_files_manifest.py
 backend/tests/test_indicators.py
 backend/tests/test_journal.py

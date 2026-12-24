@@ -4,13 +4,15 @@ Command-line helpers. Run from the backend folder:
     python -m app.cli set-password    # create/change your login password and PIN
     python -m app.cli encrypt-env     # encrypt the secrets inside .env
     python -m app.cli check           # test the setup (AI key, MT5 connection)
+    python -m app.cli external-key    # make a key that lets Claude add price alerts
+    python -m app.cli external-key-off  # switch that key off
 """
 from __future__ import annotations
 
 import getpass
 import sys
 
-from . import auth, secretbox
+from . import auth, external, secretbox
 from .config import BACKEND_DIR, SECRET_NAMES, load_settings
 from .db import Database
 
@@ -78,7 +80,23 @@ def check() -> None:
             print(f"AI connection        : FAILED - {e}")
 
 
-COMMANDS = {"set-password": set_password, "encrypt-env": encrypt_env, "check": check}
+def external_key() -> None:
+    db = Database(load_settings().db_path)
+    key = external.new_key(db)
+    print("Your external alert key (shown ONCE - copy it now; any older key stopped working):")
+    print()
+    print("    " + key)
+    print()
+    print("It can only add price alerts. To switch it off: python -m app.cli external-key-off")
+
+
+def external_key_off() -> None:
+    external.remove_key(Database(load_settings().db_path))
+    print("External alerts are off. The key no longer works.")
+
+
+COMMANDS = {"set-password": set_password, "encrypt-env": encrypt_env, "check": check,
+            "external-key": external_key, "external-key-off": external_key_off}
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in COMMANDS:

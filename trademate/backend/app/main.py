@@ -24,7 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from . import VERSION as APP_VERSION
-from . import alerts, audit, auth, costs, execution, journal, review, risk_monitor, telegram
+from . import alerts, audit, auth, costs, execution, external, journal, review, risk_monitor, telegram
 from .agent.loop import Agent, AgentError, friendly_api_error, user_content
 from .agent.tools import (CURRENT_AGENT_VERSION, ToolContext, risk_settings, t_calc_position_size,
                           t_get_price)
@@ -97,6 +97,14 @@ class AlertBody(Body):
     period: int | None = None
     fast: int | None = None
     slow: int | None = None
+    note: str = Field(default="", max_length=300)
+
+
+class ExternalAlertBody(Body):
+    text: str | None = Field(default=None, max_length=80)
+    symbol: str | None = Field(default=None, max_length=40)
+    op: str | None = Field(default=None, max_length=10)
+    level: float | None = None
     note: str = Field(default="", max_length=300)
 
 
@@ -530,6 +538,28 @@ def create_app(settings: Settings | None = None, provider: MarketDataProvider | 
     @app.post("/api/alerts/check")
     def check_alerts_now(_: str = Depends(require_user)):
         return {"fired": alerts.check_once(db, provider, notifier)}
+
+    # --- external alerts: a secret key may add price alerts, nothing else ---------------------
+    gate = external.FailureGate()
+
+    @app.post("/api/external/alerts")
+    def external_alert(body: ExternalAlertBody, request: Request):
+        if not external.enabled(db):
+            raise HTTPException(404, "External alerts are off. On the PC run: python -m app.cli external-key")
+        if gate.blocked():
+            raise HTTPException(429, "Too many wrong keys. Try again later.")
+        scheme, _, key = request.headers.get("authorization", "").partition(" ")
+        if scheme.lower() != "bearer" or not external.key_ok(db, key.strip()):
+            gate.fail()
+            audit.log(db, "external", "bad_key", {}, None, ok=False)
+            raise HTTPException(401, "Wrong or missing key")
+        try:
+            a = external.create_price_alert(db, provider, body.text, body.symbol, body.op, body.level, body.note)
+        except external.TooMany as e:
+            raise HTTPException(429, str(e))
+        except (external.ExternalError, alerts.AlertError, MarketDataError, ValueError) as e:
+            raise HTTPException(400, str(e))
+        return a
 
     # --- notifications ---------------------------------------------------------------------
     @app.get("/api/push/key")
